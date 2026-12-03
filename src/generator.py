@@ -12,6 +12,7 @@ import anthropic
 
 import autofix
 import formatter
+import hooks
 import history
 import links
 import photos
@@ -120,11 +121,12 @@ def request_text(topic, photo_set, related=None, feedback=None):
         f"- 이 글이 답하는 단 하나의 질문: {topic['question']}\n"
         f"- title_type: {topic['title_type']}\n"
         f"- hook_type: {topic['hook_type']}\n"
+        f"- 첫 3초 유형 (제목·첫 문장·대표 사진 문구): {hooks.line(topic)}\n"
         f"- variant: {topic['variant']}\n"
         f"- 회사 전화번호: {COMPANY_PHONE}\n"
         f"- 오늘: {season.describe()}\n"
         f"{winter_price_rule()}\n"
-        f"{EXTRA_RULES}\n{forbidden_rule()}\n"
+        f"{EXTRA_RULES}\n{hooks.VIEW_RULES}\n{forbidden_rule()}\n"
         f"photos\n{photos.describe(photo_set)}\n\n"
         f"related_posts\n{links.describe(related)}\n\n"
         f"recent_posts (이 제목, 첫 문장과 다르게 쓴다)\n{recent_posts_text()}\n"

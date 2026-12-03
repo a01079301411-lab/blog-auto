@@ -178,7 +178,7 @@ def finish(topic, photo_set, post, blocks, result, note=""):
     history.add({
         "topic": topic["topic"], "keyword": topic["keyword"], "title": post["title"],
         "title_type": topic["title_type"], "hook_type": topic["hook_type"], "variant": topic["variant"],
-        "opening": formatter.opening(blocks),
+        "hook3": topic.get("hook3", ""), "opening": formatter.opening(blocks),
         "result": result["result"], "url": result["url"],
         "photo_folder": photo_set["folder"].name if photo_set else "",
         "facts": post.get("used_facts", []),

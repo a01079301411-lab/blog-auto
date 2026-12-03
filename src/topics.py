@@ -9,6 +9,7 @@ import re
 
 import history
 import season
+from hooks import HOOK3
 from config import DATA_DIR, NAVER_CATEGORY
 
 # 초사고 제목 공식 (prompts/moving_post.md 3번과 이름이 같아야 한다)
@@ -85,5 +86,6 @@ def pick(forced=None):
         **chosen,
         "title_type": _rotate(TITLE_TYPES, last.get("title_type")),
         "hook_type": _rotate(HOOK_TYPES, last.get("hook_type")),
+        "hook3": _rotate(list(HOOK3), last.get("hook3")),
         "variant": _rotate(VARIANTS, last.get("variant")),
     }
