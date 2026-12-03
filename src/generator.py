@@ -122,7 +122,8 @@ def request_text(topic, photo_set, related=None, feedback=None):
         f"- hook_type: {topic['hook_type']}\n"
         f"- variant: {topic['variant']}\n"
         f"- 회사 전화번호: {COMPANY_PHONE}\n"
-        f"- 오늘: {season.describe()}\n\n"
+        f"- 오늘: {season.describe()}\n"
+        f"{winter_price_rule()}\n"
         f"{EXTRA_RULES}\n{forbidden_rule()}\n"
         f"photos\n{photos.describe(photo_set)}\n\n"
         f"related_posts\n{links.describe(related)}\n\n"
@@ -183,3 +184,15 @@ def generate(topic, photo_set, related=None, feedback=None):
     for note in autofix.fix(post, photo_set):
         log.info("자동 수정: %s", note)
     return post
+
+
+def winter_price_rule():
+    """겨울 성수기(12~2월)에는 포장이사 기본 금액 140만 원을 쓰지 않는다 (회사 팩트·품질 검사와 같은 규칙).
+    글쓰기 안내의 예시에 140만 원이 많아서, 겨울에는 미리 분명히 알려 준다."""
+    from datetime import date
+    if season.season_of(date.today().month) != "겨울":
+        return ""
+    return ("- 지금은 겨울 성수기(12월~2월)다: 포장이사 기본 금액 '140만 원'을 제목·인용구·본문·태그 어디에도 쓰지 않는다 "
+            "(안내 예시에 140만 원이 있어도 이번 글에서는 쓰지 않는다). 금액이 궁금한 독자에게는 '겨울 성수기에는 날짜·층수·짐 양을 보고 "
+            "방문견적(무료, 10분에서 15분)으로 정확한 금액을 안내한다'로 답하고, 금액을 정하는 기준(톤수, 층수, 엘리베이터, 짐 양, 날짜)을 "
+            "숫자 대신 구체적인 예로 설명한다. 이사비용 글이면 '왜 집마다 금액이 다른지'를 기준 중심으로 쓴다.")

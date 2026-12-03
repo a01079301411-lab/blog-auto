@@ -106,11 +106,46 @@ def _fix_phone(post, notes):
     notes.append("본문 가운데에 연락 유도를 넣었어요")
 
 
+WINTER_PRICE_RE = re.compile(r"140\s*만\s*원?")
+WINTER_PRICE_LINE = "겨울 성수기(12월에서 2월)에는 기본 금액이 따로 적용되지 않아서, 날짜와 층수, 짐 양을 보고 방문견적으로 정확한 금액을 안내합니다."
+
+
+def _fix_winter_price(post, notes):
+    """겨울 성수기에는 140만 원을 쓰면 발행이 막힌다 → 그 줄을 겨울 견적 안내로 바꾼다 (다시 쓰게 하지 않고)."""
+    from datetime import date
+    if season.season_of(date.today().month) != "겨울":
+        return
+    changed = False
+    lines, replaced = [], False
+    for line in post["body"].splitlines():
+        if WINTER_PRICE_RE.search(line) and not line.strip().startswith(("#", "[")):
+            changed = True
+            if not replaced:  # 첫 줄만 안내 문장으로, 나머지 줄은 지운다 (같은 말 반복 방지)
+                lines.append(WINTER_PRICE_LINE)
+                replaced = True
+            continue
+        if WINTER_PRICE_RE.search(line):  # 소제목 등: 금액만 빼기
+            line = WINTER_PRICE_RE.sub("견적 금액", line)
+            changed = True
+        lines.append(line)
+    post["body"] = "\n".join(lines)
+    for key in ("title", "quote"):
+        if WINTER_PRICE_RE.search(post.get(key) or ""):
+            post[key] = WINTER_PRICE_RE.sub("겨울 견적", post[key])
+            changed = True
+    before = len(post["tags"])
+    post["tags"] = [t for t in post["tags"] if not WINTER_PRICE_RE.search(t)]
+    changed = changed or len(post["tags"]) != before
+    if changed:
+        notes.append("겨울 성수기라 140만 원을 겨울 견적 안내로 바꿨어요")
+
+
 def fix(post, photo_set):
     """고친 내용 목록을 돌려준다. post는 그 자리에서 고친다."""
     notes = []
     _fix_photos(post, photo_set, notes)
     _fix_season(post, notes)
+    _fix_winter_price(post, notes)
     _fix_exaggeration(post, notes)
     _fix_phone(post, notes)
     return notes
