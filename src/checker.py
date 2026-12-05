@@ -91,8 +91,10 @@ def check(post, topic, photo_set=None, related=None):
     if not HARD_MIN_CHARS <= len(plain) <= HARD_MAX_CHARS:
         fails.append(f"본문이 {len(plain)}자예요. {MIN_CHARS}자에서 {MAX_CHARS}자로 써야 해요.")
     elif not MIN_CHARS <= len(plain) <= MAX_CHARS:
-        fails.append(SOFT + f"본문이 {len(plain)}자예요. 목표는 {MIN_CHARS}자에서 {MAX_CHARS}자예요. "
-                     "궁금증, 의심, 반박에 속하지 않는 문장부터 빼세요.")
+        fails.append(SOFT + f"본문이 {len(plain)}자예요. 목표는 {MIN_CHARS}자에서 {MAX_CHARS}자예요. " + (
+            "궁금증, 의심, 반박에 속하지 않는 문장부터 빼세요." if len(plain) > MAX_CHARS else
+            f"{MIN_CHARS - len(plain) + 150}자쯤 늘리세요: 이번 독자 상황에 맞춘 숫자 계산, 순서와 준비물, 현장에서 반복되는 장면을 "
+            "소제목 끝에 덧붙이세요. 같은 말 반복이나 일반 상식으로 늘리지 마세요."))
 
     # 2. 메인 키워드
     kw = _keyword_re(topic["keyword"])
