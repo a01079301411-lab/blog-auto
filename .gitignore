@@ -11,7 +11,6 @@ data/links_cache.json
 data/seo_status.json
 data/manager_notes.md
 data/dead_links.json
-data/calls.json
 backup/
 .update_state.json
 *.새버전

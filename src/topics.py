@@ -16,6 +16,24 @@ from config import DATA_DIR, NAVER_CATEGORY
 TITLE_TYPES = ["자아 자극형", "손실 경고형", "호기심 가림형", "사건 폭로형", "가격 공개형", "권위 부여형", "숫자 목록형"]
 HOOK_TYPES = ["현장 장면형", "질문형", "숫자 제시형", "흔한 오해 지적형", "결론 먼저형", "고객 목소리형"]
 VARIANTS = [1, 2, 3, 4]
+# 이번 글의 독자 (조회 3조건 '많은 사람': 특정 소수가 아니라 이사를 앞둔 집이 흔히 겪는 상황).
+# 글마다 돌려 써서 같은 주제·같은 키워드라도 장면·걱정·질문이 달라지게 한다. 분야 이름 맨 앞 단어로 찾는다.
+READERS = {
+    "포장이사": ["아이 둘 키우는 30평대 아파트 가족", "처음 이사하는 신혼부부", "혼자 사는 직장인 (원룸·오피스텔)",
+             "부모님 댁 이사를 대신 챙기는 자녀", "전세 만기에 날짜가 빠듯한 세입자", "평일에 시간을 못 빼는 맞벌이 부부"],
+    "보관이사": ["새 아파트 입주일이 밀린 가족", "집 수리 동안 짐을 맡겨야 하는 집", "판 집과 살 집 날짜가 어긋난 가족",
+             "몇 달 다른 지역 근무로 집을 비우는 직장인"],
+    "기업이사": ["사무실 이전을 처음 맡은 총무 담당자", "업무 공백이 걱정인 공공기관 담당 공무원",
+             "수업을 멈추기 어려운 학원 원장", "진료를 오래 쉴 수 없는 병원 실장"],
+    "장거리이사": ["수도권으로 발령 난 직장인 가족", "아이 학교 때문에 옮기는 가족", "다른 지역 부모님 댁 가까이 가는 자녀"],
+}
+
+
+def _reader(section, records):
+    """분야에 맞는 독자 중 최근 6편에 안 쓴 사람."""
+    options = next((v for k, v in READERS.items() if section.startswith(k)), READERS["포장이사"])
+    recent = {r.get("reader") for r in records[-6:]}
+    return random.choice([o for o in options if o not in recent] or options)
 RECENT_DAYS = 30
 KEYWORD_GAP_DAYS = 5  # 같은 메인 키워드는 이 기간 안에 다시 쓰지 않는다 (다른 키워드가 있으면)
 
@@ -45,17 +63,7 @@ def load_topics(path=DATA_DIR / "topics.md"):
 
 
 def _weight(section, ratios):
-    base = next((pct for name, pct in ratios.items() if name in section), 10)
-    try:  # 전화가 실제로 온 분야를 더 자주 (최근 60일, 번호를 말한 전화가 5통 이상 쌓였을 때만)
-        import calls
-        counts = calls.section_calls()
-        total = sum(counts.values())
-        if total >= 5:
-            share = sum(n for name, n in counts.items() if name and name in section) / total
-            return base * (1 + share)  # 전화의 절반이 온 분야면 1.5배
-    except Exception:
-        pass
-    return base
+    return next((pct for name, pct in ratios.items() if name in section), 10)
 
 
 def _rotate(options, last):
@@ -94,5 +102,6 @@ def pick(forced=None):
         "title_type": _rotate(TITLE_TYPES, last.get("title_type")),
         "hook_type": _rotate(HOOK_TYPES, last.get("hook_type")),
         "hook3": _rotate(list(HOOK3), last.get("hook3")),
+        "reader": _reader(chosen.get("section", ""), records),
         "variant": _rotate(VARIANTS, last.get("variant")),
     }

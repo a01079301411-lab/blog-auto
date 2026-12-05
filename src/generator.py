@@ -122,6 +122,7 @@ def request_text(topic, photo_set, related=None, feedback=None):
         f"- title_type: {topic['title_type']}\n"
         f"- hook_type: {topic['hook_type']}\n"
         f"- 첫 3초 유형 (제목·첫 문장·대표 사진 문구): {hooks.line(topic)}\n"
+        f"- 이번 글의 독자(reader): {topic.get('reader', '')} — 도입 장면·예시·계산·자주 묻는 질문을 이 사람의 상황으로\n"
         f"- variant: {topic['variant']}\n"
         f"- 회사 전화번호: {COMPANY_PHONE}\n"
         f"- 오늘: {season.describe()}\n"

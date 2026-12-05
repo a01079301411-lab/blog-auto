@@ -13,7 +13,8 @@ from config import COMPANY_PHONE, DATA_DIR, SAMPLES_DIR
 
 MIN_CHARS, MAX_CHARS = 2000, 2500  # 목표 분량 (벗어나면 권장 기준으로 알려 줌)
 HARD_MIN_CHARS, HARD_MAX_CHARS = 1300, 3500  # 이 밖이면 발행하지 않음 (목표 밖이면 다시 쓰게 하고, 그래도 넘으면 발행은 한다)
-KEYWORD_MIN, KEYWORD_MAX = 4, 7
+KEYWORD_MIN, KEYWORD_MAX = 3, 5  # 같은 말 도배는 기계 글로 보인다 (목표 4번)
+REGION_WORD, REGION_MAX = "대구", 8  # 제목+본문의 '대구'가 이보다 많으면 줄이게 한다
 MIN_QUESTION_HEADINGS = 2
 MIN_FAQ = 2
 MIN_FACTS = 2
@@ -180,6 +181,14 @@ def check(post, topic, photo_set=None, related=None):
         if similar(title, record.get("title", "")) >= SIMILAR_TITLE:
             fails.append(FIX + f"최근 글 제목과 너무 비슷해요: {record['title']}")
             break
+    flat_title = re.sub(r"[\s'\"“”‘’]", "", title)
+    if flat_title.startswith((REGION_WORD, topic["keyword"].replace(" ", ""))):
+        fails.append(FIX + f"제목이 '{REGION_WORD}'나 메인 키워드로 시작해요 (최근 글이 다 같은 모양). 독자의 상황·손해·숫자로 시작하고, "
+                     "메인 키워드는 쉼표 뒤에 넣으세요. 예: 이삿날 견적이 30만 원 뛰는 이유, 대구 포장이사 비용은 짐 양에서 갈립니다")
+    region = (title + "\n" + plain).count(REGION_WORD)
+    if region > REGION_MAX:
+        fails.append(FIX + f"'{REGION_WORD}'가 {region}번 나와요 ({REGION_MAX}번 이하). 메인 키워드 밖의 '{REGION_WORD}'는 지우거나 "
+                     "독자의 동네 이름(수성구, 달서구, 경산 등)이나 '이 동네'로 바꾸세요.")
     repeat = _title_frame_problem(title, [r.get("title", "") for r in history.load()[-TITLE_FRAME_RECENT:]])
     if repeat:
         fails.append(FIX + repeat)
@@ -312,7 +321,7 @@ def _near_duplicate_problems(lines):
 
 # 질문형 소제목 바로 아래 첫 문장이 이렇게 시작하면 떼어 가도 답이 안 된다 (스니펫, AI 브리핑)
 WEAK_ANSWER_START = re.compile(r"^((네|아니요|아니오)[,.!\s]|이것|이건|그건|그것|아래|다음과|위에서|앞에서)")
-TITLE_KEYWORD_WITHIN = 20  # 메인 키워드는 제목 앞 20글자 안에서 시작해야 한다 (따옴표 후킹이 앞에 올 수 있다)
+TITLE_KEYWORD_WITHIN = 22  # 메인 키워드는 제목 앞 22글자 안에서 시작 (앞에 짧은 후킹이 오고, 폰 검색 결과에서 잘리지 않게)
 
 
 def _snippet_problems(title, body, topic):
