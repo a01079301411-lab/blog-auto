@@ -11,6 +11,7 @@ import json
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 import zipfile
 from datetime import datetime
@@ -21,6 +22,9 @@ ZIP_URL = (
     "https://github.com/a01079301411-lab/blog-auto/archive/refs/heads/"
     "claude/naver-blog-automation-khfiwn.zip"
 )
+# 저장소를 비공개로 바꾼 뒤에는 로그인 없이 못 받는다 → .env 의 GITHUB_TOKEN(읽기 전용 토큰)으로 받는다
+API_ZIP_URL = ("https://api.github.com/repos/a01079301411-lab/blog-auto/zipball/"
+               "claude/naver-blog-automation-khfiwn")
 STATE_FILE = ROOT / ".update_state.json"  # 지난번 업데이트로 받은 파일들의 지문
 NEVER_TOUCH = {
     ".env", "browser_profile", "output", "logs", "photos", "backup", ".update_state.json",
@@ -37,11 +41,39 @@ def protected(rel):
     return any(rel == p or rel.startswith(p + "/") for p in NEVER_TOUCH)
 
 
+def _token():
+    """.env 의 GITHUB_TOKEN (없으면 빈 글자). 토큰은 화면에 찍지 않는다."""
+    env = ROOT / ".env"
+    if not env.exists():
+        return ""
+    for line in env.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if line.strip().startswith("GITHUB_TOKEN="):
+            return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+def _download():
+    token = _token()
+    if token:
+        request = urllib.request.Request(API_ZIP_URL, headers={
+            "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "blog-auto-updater"})
+    else:
+        request = urllib.request.Request(ZIP_URL, headers={"User-Agent": "blog-auto-updater"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return zipfile.ZipFile(io.BytesIO(response.read()))
+
+
 def main():
     print("최신 버전을 받는 중...")
     try:
-        with urllib.request.urlopen(ZIP_URL, timeout=60) as response:
-            archive = zipfile.ZipFile(io.BytesIO(response.read()))
+        archive = _download()
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            print("받지 못했어요. 저장소가 비공개라면 .env 에 GITHUB_TOKEN=읽기 전용 토큰 을 넣어 주세요 "
+                  f"(토큰이 있다면 기간이 끝났거나 이 저장소 권한이 없는 거예요). ({e.code})")
+        else:
+            print(f"받지 못했어요. ({e})")
+        return
     except Exception as e:
         print(f"받지 못했어요. 인터넷 연결을 확인해 주세요. ({e})")
         return
