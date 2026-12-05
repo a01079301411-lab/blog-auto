@@ -98,6 +98,23 @@ def write_with_check(topic, photo_set, related):
     # 분량(2,000자에서 2,500자)이 벗어난 것도 다시 쓴다. 다시 써도 벗어나면 그대로 발행은 한다.
     length = [f for f in fails if f.startswith(checker.SOFT + "본문이")]
     redo = checker.rewrite_fails(fails)
+    # 분량·키워드 횟수·문장 몇 개 문제면 부분 수정으로 (전체 다시 쓰기의 약 1/5 비용).
+    # 전체를 다시 쓰는 건 분량이 크게 벗어났거나(발행 불가 범위) 소제목이 없을 때만.
+    whole = [f for f in checker.hard_fails(fails) if f.startswith(("본문이 ", "소제목이 없어요"))]
+    if (redo or must or length) and not whole:
+        feedback = redo + length + reviewer.as_feedback(must)
+        log.info("고칠 점을 부분 수정으로 고칩니다:\n- %s", "\n- ".join(feedback))
+        try:
+            fixed, done = generator.revise(post, topic, feedback)
+            new_fails = checker.check(fixed, topic, photo_set, related)
+            if done and len(checker.hard_fails(new_fails)) <= len(checker.hard_fails(fails)):
+                post, fails = fixed, new_fails
+                redo, must = checker.rewrite_fails(fails), []
+                length = [f for f in fails if f.startswith(checker.SOFT + "본문이")]
+                if not checker.hard_fails(fails):
+                    redo = length = []  # 발행 기준을 통과하면 비싼 전체 다시 쓰기는 하지 않는다
+        except Exception as e:
+            log.info("부분 수정에 실패했어요 (전체 다시 쓰기로 갑니다): %s", e)
     if redo or must or length:
         feedback = redo + length + reviewer.as_feedback(must)
         log.info("고칠 점이 있어 다시 씁니다:\n- %s", "\n- ".join(feedback))

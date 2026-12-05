@@ -188,6 +188,53 @@ def generate(topic, photo_set, related=None, feedback=None):
     return post
 
 
+REVISE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string", "description": "제목을 바꿔야 하면 새 제목, 아니면 빈 글자"},
+        "edits": {"type": "array", "items": {"type": "object", "properties": {
+            "find": {"type": "string", "description": "본문에 있는 그대로의 글자 (한 문장~한 문단, 정확히 복사)"},
+            "replace": {"type": "string", "description": "바꿀 글자 (지우려면 빈 글자)"}},
+            "required": ["find", "replace"], "additionalProperties": False}},
+    },
+    "required": ["title", "edits"],
+    "additionalProperties": False,
+}
+
+
+def revise(post, topic, problems):
+    """글 전체를 다시 쓰지 않고 지적받은 곳만 고친다 (전체 다시 쓰기의 약 1/5 비용, 잘 된 부분은 그대로).
+    돌려주는 값: (고친 글, 고친 곳 수)"""
+    client = anthropic.Anthropic(max_retries=2)
+    facts = _read(DATA_DIR / "company_facts.md")
+    content = (
+        f"제목: {post['title']}\n\n본문:\n{post['body']}\n\n회사 팩트 (숫자·사실은 이것만):\n{facts}\n\n"
+        f"메인 키워드: {topic['keyword']} / 서브 키워드: {', '.join(topic.get('sub_keywords') or [])}\n\n"
+        "고칠 점:\n" + "\n".join(f"- {p}" for p in problems) + "\n\n"
+        "규칙: 고칠 점에 해당하는 문장만 바꾼다. 나머지 문장은 한 글자도 건드리지 않는다.\n"
+        "- 분량이 모자라면 해당 소제목 끝 문장을 find 로 잡고, 그 뒤에 회사 팩트 근거가 있는 현장 이야기 1~3문장을 덧붙인다.\n"
+        "- 분량이 넘치면 궁금증·의심·반박에 속하지 않는 문장을 지운다.\n"
+        "- 회사 팩트에 없는 숫자·사례·서비스는 쓰지 않는다. 전화번호 줄과 [사진:...] 줄은 지우지 않는다.\n"
+        "- find 는 본문에 있는 그대로(띄어쓰기·기호 포함) 복사한다.")
+    with client.messages.stream(model=MODEL, max_tokens=12000, messages=[{"role": "user", "content": content}],
+                                output_config={"format": {"type": "json_schema", "schema": REVISE_SCHEMA},
+                                               "effort": "medium"}) as stream:
+        response = stream.get_final_message()
+    data = json.loads(next(b.text for b in response.content if b.type == "text"))
+    body, done = post["body"], 0
+    for edit in data.get("edits", []):
+        if edit["find"] and edit["find"] in body:
+            body = body.replace(edit["find"], edit["replace"], 1)
+            done += 1
+    new = {**post, "body": body}
+    if data.get("title"):
+        new["title"] = formatter.sanitize(data["title"])
+    for note in autofix.fix(new, None):
+        log.info("자동 수정: %s", note)
+    log.info("부분 수정 %s곳 (요청 %s곳)", done, len(data.get("edits", [])))
+    return new, done
+
+
 def winter_price_rule():
     """겨울 성수기(12~2월)에는 포장이사 기본 금액 140만 원을 쓰지 않는다 (회사 팩트·품질 검사와 같은 규칙).
     글쓰기 안내의 예시에 140만 원이 많아서, 겨울에는 미리 분명히 알려 준다."""
