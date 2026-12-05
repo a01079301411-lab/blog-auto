@@ -45,10 +45,17 @@ def load_topics(path=DATA_DIR / "topics.md"):
 
 
 def _weight(section, ratios):
-    for name, pct in ratios.items():
-        if name in section:
-            return pct
-    return 10
+    base = next((pct for name, pct in ratios.items() if name in section), 10)
+    try:  # 전화가 실제로 온 분야를 더 자주 (최근 60일, 번호를 말한 전화가 5통 이상 쌓였을 때만)
+        import calls
+        counts = calls.section_calls()
+        total = sum(counts.values())
+        if total >= 5:
+            share = sum(n for name, n in counts.items() if name and name in section) / total
+            return base * (1 + share)  # 전화의 절반이 온 분야면 1.5배
+    except Exception:
+        pass
+    return base
 
 
 def _rotate(options, last):

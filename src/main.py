@@ -196,6 +196,7 @@ def finish(topic, photo_set, post, blocks, result, note=""):
         "topic": topic["topic"], "keyword": topic["keyword"], "title": post["title"],
         "title_type": topic["title_type"], "hook_type": topic["hook_type"], "variant": topic["variant"],
         "hook3": topic.get("hook3", ""), "opening": formatter.opening(blocks),
+        "code": post.get("code", ""), "section": topic.get("section", ""),
         "result": result["result"], "url": result["url"],
         "photo_folder": photo_set["folder"].name if photo_set else "",
         "facts": post.get("used_facts", []),
@@ -208,6 +209,8 @@ def finish(topic, photo_set, post, blocks, result, note=""):
 
     done = "발행 완료" if result["result"] == "published" else "임시저장 완료 (검수 대기)"
     message = f"[블로그 자동화] {done}\n제목: {post['title']}\n{result['url']}"
+    if post.get("code"):
+        message += f"\n전화 추적 번호: {post['code']} (손님이 이 번호를 말하면 9_전화기록에 적어 주세요)"
     if note:
         message += "\n" + note
     if result["warnings"]:
@@ -223,6 +226,8 @@ def make_post(topic, photo_set, related):
         post, fails, notes = write_with_check(topic, photo_set, related)
     except Exception as e:
         stop(f"AI 글쓰기 실패: {e}")
+    import calls  # 전화 추적: 글 번호(B12) 한 줄을 마지막 전화번호 아래에 (어느 글이 전화를 만드는지 재기)
+    calls.add_code(post, post.get("code") or calls.next_code(), COMPANY_PHONE)
     blocks = formatter.format_body(post["body"], related)
     post["review_notes"] = notes  # 발행 알림에도 남긴다
     preview_path = save_preview(post, topic, blocks, fails, notes)

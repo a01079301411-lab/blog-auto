@@ -291,6 +291,14 @@ def run(full=True):
             report += [f"| {k} | {v[0]:,} | {v[1]} |" for k, v in sorted(related.items(), key=lambda x: -x[1][0])[:40]]
             message.append(f"키워드 검색량 {len(mine)}개 확인, 추가 후보 {len(related)}개")
 
+    try:  # 어떤 글·분야가 전화를 만드는지 (9_전화기록에 적은 것)
+        import calls
+        call_lines, call_short = calls.summary(days=30)
+        report += [""] + call_lines
+        message.append(call_short)
+    except Exception as e:
+        log.info("전화 추적 요약을 못 만들었어요: %s", e)
+
     path = OUTPUT_DIR / f"검색성과_{datetime.now():%Y-%m-%d}.md"
     path.write_text("\n".join(report) + "\n", encoding="utf-8")
     log.info("검색 성과 보고서: %s", path)
