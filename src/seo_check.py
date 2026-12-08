@@ -3,7 +3,9 @@
 1. 누락 확인: 올린 글의 제목으로 블로그 검색을 해서 내 글이 나오는지
 2. 키워드 순위: 글의 메인 키워드로 블로그 검색을 해서 내 블로그 글이 몇 번째인지
 3. 플레이스: 회사 이름으로 검색했을 때 전화번호와 지도(플레이스)가 보이는지
-4. 키워드 검색량: .env에 네이버 검색광고 API 키가 있으면 주제표 키워드의 월 검색량과 경쟁 정도
+4. AI 브리핑: 글의 메인 키워드로 통합검색을 해서 'AI 브리핑'이 뜨는지, 그 출처에 내 블로그 글이 인용됐는지
+   (네이버 AI 브리핑 출처 1위가 블로그이고, 인용 글의 절반은 검색 10위 밖 글 — 순위와 따로 본다)
+5. 키워드 검색량: .env에 네이버 검색광고 API 키가 있으면 주제표 키워드의 월 검색량과 경쟁 정도
 
 결과는 output/검색성과_날짜.md 와 텔레그램으로 보낸다.
 매일 자동 실행 끝에 1번만 가볍게 돌고, 5_검색성과확인.bat 으로 직접 돌리면 전부 확인한다.
@@ -172,6 +174,51 @@ def check_ranks(page):
     return rows
 
 
+BRIEFING_MAX = 5  # 한 번에 확인할 키워드 수 (통합검색을 많이 열면 네이버가 막을 수 있다)
+# 통합검색 화면에서 'AI 브리핑' 제목을 찾아 그 영역(링크가 3개 넘는 가장 가까운 덩어리)의 출처 주소를 모은다
+JS_BRIEFING = r"""() => {
+  const heads = [...document.querySelectorAll('body *')].filter(el => {
+    const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/\s+/g, '');
+    return /^AI브리핑/.test(own) && el.offsetWidth > 0;
+  });
+  if (!heads.length) return null;
+  let box = heads[0];
+  for (let i = 0; i < 12 && box.parentElement; i++) {
+    box = box.parentElement;
+    if (box.querySelectorAll('a[href]').length >= 2 && (box.innerText || '').length > 80) break;  // 가장 가까운 덩어리 (일반 검색 결과까지 넘어가지 않게)
+  }
+  const links = [...box.querySelectorAll('a[href]')].map(a => a.href).filter(h => /^https?:/.test(h));
+  return {links: [...new Set(links)].slice(0, 60), text: (box.innerText || '').replace(/\s+/g, ' ').slice(0, 300)};
+}"""
+
+
+def check_briefing(page):
+    """최근 글 메인 키워드의 통합검색에 AI 브리핑이 뜨는지, 출처에 내 블로그가 있는지.
+    [(키워드, 'AI 브리핑 있음/없음', 인용 여부, 출처 블로그 수)]"""
+    rows, done = [], set()
+    for post in _recent_posts():
+        keyword = post.get("keyword")
+        if not keyword or keyword in done:
+            continue
+        if len(done) >= BRIEFING_MAX:
+            break
+        done.add(keyword)
+        _html(page, TOTAL_SEARCH.format(q=urllib.parse.quote(keyword)))
+        if _blocked(""):
+            log.info("네이버가 자동 검색을 잠깐 막았어요. AI 브리핑 확인을 멈춥니다.")
+            break
+        try:
+            found = page.evaluate(JS_BRIEFING)
+        except Exception:
+            found = None
+        if not found:
+            rows.append((keyword, "없음", False, 0))
+            continue
+        blogs = {m.group(1).lower() for m in (POST_RE.search(h) for h in found["links"]) if m}
+        rows.append((keyword, "있음", BLOG_ID.lower() in blogs, len(blogs)))
+    return rows
+
+
 def check_place(page):
     html = _html(page, TOTAL_SEARCH.format(q=urllib.parse.quote(COMPANY_NAME)))
     digits = re.sub(r"\D", "", COMPANY_PHONE)
@@ -255,6 +302,7 @@ def run(full=True):
             index_rows = check_indexing(page, status)
             _save_status(status)
             rank_rows = check_ranks(page) if full else []
+            briefing_rows = check_briefing(page) if full else []
             place = check_place(page) if full else None
         finally:
             browser.close()
@@ -274,13 +322,23 @@ def run(full=True):
         report += [f"| {k} | {r} |" for k, r in rank_rows]
         ranked = [f"{k} {r}" for k, r in rank_rows if r.endswith("위") and "없음" not in r]
         message.append("순위: " + (", ".join(ranked[:5]) if ranked else "확인한 키워드에서 아직 안 보여요"))
-        report += ["", f"## 3. 플레이스 ({COMPANY_NAME} 검색)", ""]
+        report += ["", "## 3. AI 브리핑 (통합검색 맨 위 요약과 출처)", "",
+                   "| 메인 키워드 | AI 브리핑 | 내 글 인용 | 출처 블로그 수 |", "|---|---|---|---|"]
+        report += [f"| {k} | {b} | {'예' if c else '아니요'} | {n} |" for k, b, c, n in briefing_rows]
+        report.append("- AI 브리핑이 뜨는 키워드는 정보·가이드·비교·체크리스트형이 많아요. 뜨는 키워드는 다음 글에서 더 쓰고, "
+                      "인용된 글의 소제목 구조를 다른 글에도 써요.")
+        shown = [k for k, b, _, _ in briefing_rows if b == "있음"]
+        cited = [k for k, _, c, _ in briefing_rows if c]
+        if briefing_rows:
+            message.append(f"AI 브리핑: {len(briefing_rows)}개 키워드 중 {len(shown)}개에서 뜸, 내 글 인용 {len(cited)}개"
+                           + (f" ({', '.join(cited[:3])})" if cited else ""))
+        report += ["", f"## 4. 플레이스 ({COMPANY_NAME} 검색)", ""]
         report += [f"- {k}: {'예' if v else '아니요'}" for k, v in place.items()]
         report.append("- 참고: 플레이스에 0507 같은 안심번호를 쓰면 회사 전화번호가 안 보여도 정상이에요.")
         message.append("플레이스: " + ", ".join(f"{k} {'O' if v else 'X'}" for k, v in place.items()))
 
         volumes = keyword_volumes()
-        report += ["", "## 4. 키워드 월 검색량 (네이버 검색광고)", ""]
+        report += ["", "## 5. 키워드 월 검색량 (네이버 검색광고)", ""]
         if volumes is None:
             report.append("검색광고 API 키가 .env에 없어서 확인하지 못했어요. (README의 '키워드 검색량' 참고)")
         else:
