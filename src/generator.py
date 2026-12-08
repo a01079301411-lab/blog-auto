@@ -132,6 +132,13 @@ def request_text(topic, photo_set, related=None, feedback=None):
         f"related_posts\n{links.describe(related)}\n\n"
         f"recent_posts (이 제목, 첫 문장과 다르게 쓴다)\n{recent_posts_text()}\n"
     )
+    if topic.get("briefing"):
+        text += ("\n네이버 AI 브리핑 (이 키워드 통합검색 맨 위 요약과 그 출처 글 제목 — 네이버가 이 질문의 답으로 뽑은 항목)\n"
+                 + topic["briefing"] + "\n"
+                 "- 이 요약이 다루는 핵심 항목과, 출처 글 제목들에 공통으로 나오는 항목(예: 준비할 것·고르는 기준·계약 전 확인할 것)을 "
+                 "이 글의 소제목과 본문에서 빠짐없이 다룬다. 소제목은 그 항목을 독자 질문 그대로, 소제목 바로 아래 첫 문장은 그 답.\n"
+                 "- 브리핑·출처 글의 문장을 베끼지 않는다. 금액·숫자는 company_facts 에 있는 것만 쓴다 (다른 업체·평균 금액을 옮겨 오지 않는다).\n"
+                 "- 각 항목에 우리 회사가 실제로 하는 방식(company_facts)과 현장 경험 문장을 붙여서, 출처 글보다 더 구체적인 답이 되게 한다.\n")
     if feedback:
         text += (
             "\n지난번에 쓴 글이 품질 검사에서 아래 이유로 떨어졌다. "
@@ -168,6 +175,9 @@ def _call(client, topic, photo_set, related, feedback, effort=None):
 
 def generate(topic, photo_set, related=None, feedback=None):
     client = anthropic.Anthropic(max_retries=3)  # .env의 ANTHROPIC_API_KEY 사용, 오류 시 3회 재시도
+    if "briefing" not in topic:  # 네이버 AI 브리핑 역설계 (AI 비용 없음, 글마다 한 번)
+        import briefing
+        topic["briefing"] = briefing.for_topic(topic)
     response = _call(client, topic, photo_set, related, feedback)
     if response.stop_reason == "max_tokens":
         # AI가 쓰기 전에 생각을 너무 길게 해서 한도를 다 쓴 경우. 생각을 줄이게 하고 한 번 더 쓴다.
