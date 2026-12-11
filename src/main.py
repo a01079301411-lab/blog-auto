@@ -80,6 +80,9 @@ def wait_for_window():
     time.sleep(max(0, (target - datetime.now()).total_seconds()))
 
 
+FIX_KINDS = ("사진 위치", "반복", "주제 섞임")
+
+
 def write_with_check(topic, photo_set, related):
     """글을 만들고 규칙 검사 + AI 편집장 검토를 한다. 고칠 게 있으면 이유를 알려주고 1번 다시 쓴다.
 
@@ -90,7 +93,8 @@ def write_with_check(topic, photo_set, related):
     fails = checker.check(post, topic, photo_set, related)
     # 발행을 막는 규칙 실패가 없는 글만 AI가 본다
     issues = [] if checker.hard_fails(fails) else reviewer.review(post, topic)
-    must = [i for i in issues if i["must_fix"]]
+    # 사진 위치·반복·주제 섞임은 '꼭'이 아니어도 부분 수정으로 고친다 (발행 뒤 알림에만 남으면 글에 그대로 남는다)
+    must = [i for i in issues if i["must_fix"] or i["kind"] in FIX_KINDS]
     if issues:
         log.info("AI 검토:\n- %s", "\n- ".join(reviewer.as_feedback(issues)))
     # 다시 쓰기는 발행을 막는 문제나 편집장이 꼭 고치라는 문제가 있을 때만 한다.
@@ -115,6 +119,7 @@ def write_with_check(topic, photo_set, related):
                     redo = length = []  # 발행 기준을 통과하면 비싼 전체 다시 쓰기는 하지 않는다
         except Exception as e:
             log.info("부분 수정에 실패했어요 (전체 다시 쓰기로 갑니다): %s", e)
+    must = [i for i in must if i["must_fix"]]  # 전체 다시 쓰기(비싼 것)는 '꼭 고칠 것'만. 사진 위치·반복은 부분 수정까지만
     if redo or must or length:
         feedback = redo + length + reviewer.as_feedback(must)
         log.info("고칠 점이 있어 다시 씁니다:\n- %s", "\n- ".join(feedback))
@@ -242,24 +247,35 @@ def finish(topic, photo_set, post, blocks, result, note=""):
 
 
 def ensure_photos(body, photo_set, want=4):
-    """AI가 [사진:] 표시를 빼먹어도 사진 없는 글이 되지 않게: 안 쓴 사진을 소제목 바로 아래에 하나씩 채운다."""
+    """AI가 [사진:] 표시를 빼먹으면, 안 쓴 사진을 설명과 가장 잘 맞는 소제목 아래에 넣는다 (맞는 곳이 없으면 넣지 않는다)."""
     if not photo_set or not photo_set.get("files"):
         return body
     used = set(checker.PHOTO_RE.findall(body))
-    unused = [f.name for f in photo_set["files"] if f.name not in used]
     need = min(want, len(photo_set["files"])) - len(used)
-    if need <= 0 or not unused:
+    if need <= 0:
         return body
+    desc = photo_set.get("descriptions") or {}
     lines = body.split("\n")
-    spots = [i for i, ln in enumerate(lines) if ln.startswith("## ") and "자주 묻는" not in ln and "마무리" not in ln]
-    added = 0
-    for i in reversed(spots[:need]):  # 뒤에서부터 넣어야 앞 번호가 안 밀린다
-        lines.insert(i + 1, f"[사진:{unused[added]}]")
-        added += 1
-        if added >= len(unused):
+    heads = [i for i, ln in enumerate(lines) if ln.startswith("## ") and "자주 묻는" not in ln and "마무리" not in ln]
+    sections = []
+    for k, i in enumerate(heads):
+        end = heads[k + 1] if k + 1 < len(heads) else len(lines)
+        has_photo = any(checker.PHOTO_RE.search(ln) for ln in lines[i:end])
+        sections.append((i, "\n".join(lines[i:end]), has_photo))
+    picks = []
+    for f in photo_set["files"]:
+        if f.name in used or not desc.get(f.name):
+            continue
+        best = max(((photos.relevance(desc[f.name], text), i) for i, text, has in sections if not has
+                    and i not in [p[1] for p in picks]), default=(0, None))
+        if best[1] is not None and best[0] >= 0.15:
+            picks.append((f.name, best[1]))
+        if len(picks) >= need:
             break
-    if added:
-        log.info("AI가 사진 표시를 %s개 빼먹어서 소제목 아래에 채웠어요.", added)
+    for name, i in sorted(picks, key=lambda p: -p[1]):  # 뒤에서부터 넣어야 앞 번호가 안 밀린다
+        lines.insert(i + 1, f"[사진:{name}]")
+    if picks:
+        log.info("AI가 빼먹은 사진 %s장을 설명과 맞는 소제목 아래에 넣었어요.", len(picks))
     return "\n".join(lines)
 
 

@@ -124,6 +124,30 @@ def _used_photo_names():
     return {name for r in history.load() for name in r.get("photos", [])}
 
 
+def _bigrams(text):
+    t = "".join(ch for ch in (text or "") if ch.isalnum())
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
+def relevance(description, text):
+    """사진 설명과 글(주제·소제목) 글자가 얼마나 겹치나 (두 글자 조각 기준, 0~1)."""
+    a, b = _bigrams(description), _bigrams(text)
+    return len(a & b) / (len(a) or 1)
+
+
+def _by_relevance(folder, files, topic):
+    """이미 본 사진 설명(_사진설명.json)으로 주제에 맞는 사진을 앞에, 쓰면 안 되는 사진은 뺀다. 나머지는 섞는다."""
+    try:
+        cache = json.loads((folder / DESC_FILE).read_text(encoding="utf-8"))
+    except Exception:
+        cache = {}
+    text = " ".join([topic.get("topic", ""), topic.get("keyword", ""), topic.get("question", ""),
+                     " ".join(topic.get("sub_keywords") or [])])
+    files = [f for f in files if cache.get(f.name, {}).get("usable", True)]
+    random.shuffle(files)
+    return sorted(files, key=lambda f: -relevance(cache.get(f.name, {}).get("description", ""), text))
+
+
 def stock():
     """남은 사진: (안 쓴 현장 폴더 수, 아직 안 쓴 공용 사진 장수)."""
     if not PHOTO_DIR.is_dir():
@@ -182,13 +206,13 @@ def pick(topic):
         if files and _group(sector.name) == topic_group:
             log.info("공용/%s 폴더(%s장)에서 최대 %s장을 골라 씁니다.", sector.name, len(files), SHARED_COUNT)
             return {"folder": sector, "region": "", "kind": sector.name,
-                    "files": random.sample(files, len(files)), "shared": True}  # 매번 순서를 섞는다
+                    "files": _by_relevance(sector, files, topic), "shared": True}  # 주제에 맞는 사진 먼저 (같은 점수끼리는 섞는다)
     files = fresh(_images(shared))
     if files:
         log.info("공용 안에 이 주제 종류 폴더 사진이 없어서, 공용 폴더(%s장)에서 최대 %s장을 골라 씁니다.",
                  len(files), SHARED_COUNT)
         return {"folder": shared, "region": "", "kind": "회사 사진",
-                "files": random.sample(files, len(files)), "shared": True}
+                "files": _by_relevance(shared, files, topic), "shared": True}
     return None
 
 
