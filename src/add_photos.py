@@ -99,16 +99,32 @@ def fix_post(page, record):
     if editor.locator(publisher.IMAGE_COMPONENT).count():
         return f"이미 사진이 있어서 건너뛰었어요: {record.get('title')}"
     plan = _places(editor, descriptions, photo_set["files"])
-    added = []
+    if not plan:
+        return f"사진을 넣을 문단을 못 찾았어요: {record.get('title')}. 화면: {publisher.screenshot(page, 'addphoto_noplace')}"
+    spare = [f for f in photo_set["files"] if f not in [p for _, p in plan]]
+    added, why = [], []
     for index, path in plan:
+        local = photos.prepare_upload(path)
+        while local is None and spare:  # 구글 드라이브에서 못 읽은 사진이면 다음 사진으로
+            why.append(f"{path.name} 파일을 못 읽음")
+            path = spare.pop(0)
+            local = photos.prepare_upload(path)
+        if local is None:
+            why.append(f"{path.name} 파일을 못 읽음")
+            continue
         paragraph = editor.locator(publisher.BODY_PARAGRAPH).nth(index)
         if not publisher.click_text(paragraph):
+            why.append("문단을 못 누름")
             continue
         page.keyboard.press("End")
-        if publisher.insert_photo(page, editor, photos.prepare_upload(path), descriptions.get(path.name, "")):
+        if publisher.insert_photo(page, editor, local, descriptions.get(path.name, "")):
             added.append(path.name)
+        else:
+            why.append(publisher.LAST_PHOTO_ERROR.get("why") or "사진 넣기 실패")
     if not added:
-        return f"사진을 넣지 못했어요: {record.get('title')}. 화면: {publisher.screenshot(page, 'addphoto_fail')}"
+        reason = " / ".join(dict.fromkeys(why)) or "이유 모름"
+        return (f"사진을 넣지 못했어요: {record.get('title')} — 이유: {reason}. "
+                f"화면: {publisher.screenshot(page, 'addphoto_fail')}")
     publisher.open_publish_layer(page, editor)
     if not publisher.click_first(editor, publisher.CONFIRM_BUTTON, pick_last=True):
         return f"사진 {len(added)}장을 넣었지만 저장 버튼을 못 찾았어요: {record.get('title')}. 화면: {publisher.screenshot(page, 'addphoto_save')}"

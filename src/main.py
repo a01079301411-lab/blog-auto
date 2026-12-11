@@ -499,6 +499,8 @@ def main():
         save_pending(topic, photo_set, related, post, blocks, attempted=True)
     log.info("크롬을 열어 네이버에 입력합니다. 끝날 때까지 크롬 창 안을 클릭하지 마세요.")
     photo_paths = {p.name: photos.prepare_upload(p) for p in photo_set["files"]} if photo_set else {}
+    if photos.READ_FAILS:  # 구글 드라이브에서 사진 파일을 못 읽음 → 업로드도 못 한다
+        log.info("사진 파일을 못 읽었어요 (구글 드라이브 동기화 확인): %s", ", ".join(photos.READ_FAILS[:5]))
     recorded = False
     try:
         with publisher.open_browser() as page:

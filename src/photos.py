@@ -306,23 +306,47 @@ def describe(photo_set):
     return "\n".join(lines)
 
 
+READ_FAILS = []  # 읽지 못한 사진 (알림에 이유로 쓴다)
+
+
+def _local_copy(path, folder):
+    """구글 드라이브 '온라인 전용' 파일은 처음 읽을 때 내려받는다 → 통째로 복사하면서 최대 3번 기다려 본다."""
+    import time
+    target = folder / ("_raw_" + path.name)
+    for wait in (0, 5, 15):
+        time.sleep(wait)
+        try:
+            shutil.copyfile(path, target)
+            if target.stat().st_size > 1000:
+                return target
+        except Exception as e:
+            log.info("사진을 읽지 못했어요 (%s, %s초 뒤 다시): %s", path.name, wait, e.__class__.__name__)
+    return None
+
+
 def prepare_upload(path):
     """올릴 사진을 항상 이 컴퓨터의 output/_upload 에 복사본으로 만든다 (가로 1600px 넘으면 줄임). 원본은 건드리지 않는다.
-    사진 폴더가 구글 드라이브(스트리밍)면 크롬이 원본을 직접 못 읽어 업로드가 실패할 수 있다 (2026-12-11 사진 없는 글 3편)."""
+    사진 폴더가 구글 드라이브(스트리밍)면 크롬이 원본을 직접 못 읽어 업로드가 실패한다 (2026-12-11 사진 없는 글).
+    끝내 못 읽으면 None (그 사진은 건너뛴다)."""
     upload_dir = OUTPUT_DIR / "_upload"
     upload_dir.mkdir(parents=True, exist_ok=True)
     target = upload_dir / (path.stem + ".jpg")
+    raw = _local_copy(path, upload_dir)
+    if raw is None:
+        READ_FAILS.append(path.name)
+        return None
     try:
-        with Image.open(path) as img:
+        with Image.open(raw) as img:
             img = ImageOps.exif_transpose(img)  # 휴대폰 사진 회전 정보 반영 (안 하면 옆으로 누워서 올라간다)
             width = min(img.width, MAX_WIDTH)
             height = round(img.height * width / img.width)
             resized = img.convert("RGB").resize((width, height), Image.LANCZOS) if width != img.width else img.convert("RGB")
             resized.save(target, "JPEG", quality=90)
+        raw.unlink(missing_ok=True)
         return target
     except Exception as e:
-        log.info("사진 복사본을 못 만들어 원본으로 올려요 (%s): %s", path.name, e.__class__.__name__)
-        return path
+        log.info("사진 복사본을 줄이지 못해 복사본 그대로 올려요 (%s): %s", path.name, e.__class__.__name__)
+        return raw
 
 
 def mark_used(photo_set):

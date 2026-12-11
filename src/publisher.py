@@ -228,6 +228,9 @@ def type_title(page, editor, title):
                        f"화면: {screenshot(page, 'bad_title')}")
 
 
+LAST_PHOTO_ERROR = {"why": ""}  # 마지막 사진 넣기 실패 이유 (알림에 쓴다)
+
+
 def insert_photo(page, editor, path, caption):
     """현재 커서 위치에 사진을 올리고 캡션을 단다. 성공하면 True."""
     before = editor.locator(IMAGE_COMPONENT).count()
@@ -235,16 +238,18 @@ def insert_photo(page, editor, path, caption):
         editor.evaluate(f"() => document.querySelectorAll('{IMAGE_COMPONENT}').forEach(e => e.setAttribute('data-old', '1'))")
     except Exception:
         pass
+    LAST_PHOTO_ERROR["why"] = ""
     try:
         with page.expect_file_chooser(timeout=8000) as chooser:
             if not click_first(editor, PHOTO_BUTTON):
                 raise PublishError("사진 버튼 없음")
         chooser.value.set_files(str(path))
-    except Exception:
+    except Exception as e:
         # 파일 선택 창 대신 숨은 업로드 칸이 있는 경우
         try:
             editor.locator('input[type="file"]').first.set_input_files(str(path))
-        except Exception:
+        except Exception as e2:
+            LAST_PHOTO_ERROR["why"] = f"사진 올리는 칸을 못 찾음 ({str(e)[:40]} / {e2.__class__.__name__})"
             return False
 
     for _ in range(60):  # 업로드는 최대 30초 기다린다
@@ -252,6 +257,8 @@ def insert_photo(page, editor, path, caption):
             break
         page.wait_for_timeout(500)
     else:
+        LAST_PHOTO_ERROR["why"] = "파일은 넣었는데 30초 안에 사진이 안 생김 (업로드 실패·팝업)"
+        screenshot(page, "photo_upload_wait")
         return False
     pause(page)
 
@@ -1036,7 +1043,8 @@ def post(page, title, blocks, tags, photo_paths=None, captions=None, publish=Fal
     if cards < wanted:
         warnings.append(f"내부링크 {wanted}개 중 링크 카드가 {cards}개만 들어갔어요.")
     if failed:
-        warnings.append(f"사진 {len(failed)}장을 넣지 못했어요: {', '.join(failed)}")
+        reason = LAST_PHOTO_ERROR.get("why") or ("사진 파일을 못 읽음 — 구글 드라이브 동기화 확인" if any(not (photo_paths or {}).get(f) for f in failed) else "")
+        warnings.append(f"사진 {len(failed)}장을 넣지 못했어요: {', '.join(failed)}" + (f" (이유: {reason})" if reason else ""))
     if failed_phone_links:
         warnings.append("전화번호에 전화 링크를 걸지 못한 줄이 있어요. 번호는 글자로 들어갔어요.")
     pause(page)
