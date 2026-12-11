@@ -241,12 +241,35 @@ def finish(topic, photo_set, post, blocks, result, note=""):
     notifier.notify(message)
 
 
+def ensure_photos(body, photo_set, want=4):
+    """AI가 [사진:] 표시를 빼먹어도 사진 없는 글이 되지 않게: 안 쓴 사진을 소제목 바로 아래에 하나씩 채운다."""
+    if not photo_set or not photo_set.get("files"):
+        return body
+    used = set(checker.PHOTO_RE.findall(body))
+    unused = [f.name for f in photo_set["files"] if f.name not in used]
+    need = min(want, len(photo_set["files"])) - len(used)
+    if need <= 0 or not unused:
+        return body
+    lines = body.split("\n")
+    spots = [i for i, ln in enumerate(lines) if ln.startswith("## ") and "자주 묻는" not in ln and "마무리" not in ln]
+    added = 0
+    for i in reversed(spots[:need]):  # 뒤에서부터 넣어야 앞 번호가 안 밀린다
+        lines.insert(i + 1, f"[사진:{unused[added]}]")
+        added += 1
+        if added >= len(unused):
+            break
+    if added:
+        log.info("AI가 사진 표시를 %s개 빼먹어서 소제목 아래에 채웠어요.", added)
+    return "\n".join(lines)
+
+
 def make_post(topic, photo_set, related):
     """글을 만들고 검사한 뒤 미리보기를 저장한다. 검사를 통과하지 못하면 멈춘다."""
     try:
         post, fails, notes = write_with_check(topic, photo_set, related)
     except Exception as e:
         stop(f"AI 글쓰기 실패: {e}")
+    post["body"] = ensure_photos(post["body"], photo_set)
     blocks = formatter.format_body(post["body"], related)
     post["review_notes"] = notes  # 발행 알림에도 남긴다
     preview_path = save_preview(post, topic, blocks, fails, notes)

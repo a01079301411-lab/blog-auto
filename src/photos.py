@@ -283,19 +283,22 @@ def describe(photo_set):
 
 
 def prepare_upload(path):
-    """가로가 1600px보다 크면 줄인 복사본을 만들어 그 경로를 돌려준다. 원본은 건드리지 않는다."""
-    with Image.open(path) as img:
-        if img.width <= MAX_WIDTH and path.suffix.lower() != ".heic":
-            return path
-        upload_dir = OUTPUT_DIR / "_upload"
-        upload_dir.mkdir(exist_ok=True)
-        img = ImageOps.exif_transpose(img)  # 휴대폰 사진 회전 정보 반영 (안 하면 옆으로 누워서 올라간다)
-        width = min(img.width, MAX_WIDTH)
-        height = round(img.height * width / img.width)
-        resized = img.convert("RGB").resize((width, height), Image.LANCZOS)
-        target = upload_dir / (path.stem + ".jpg")
-        resized.save(target, "JPEG", quality=90)
+    """올릴 사진을 항상 이 컴퓨터의 output/_upload 에 복사본으로 만든다 (가로 1600px 넘으면 줄임). 원본은 건드리지 않는다.
+    사진 폴더가 구글 드라이브(스트리밍)면 크롬이 원본을 직접 못 읽어 업로드가 실패할 수 있다 (2026-12-11 사진 없는 글 3편)."""
+    upload_dir = OUTPUT_DIR / "_upload"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    target = upload_dir / (path.stem + ".jpg")
+    try:
+        with Image.open(path) as img:
+            img = ImageOps.exif_transpose(img)  # 휴대폰 사진 회전 정보 반영 (안 하면 옆으로 누워서 올라간다)
+            width = min(img.width, MAX_WIDTH)
+            height = round(img.height * width / img.width)
+            resized = img.convert("RGB").resize((width, height), Image.LANCZOS) if width != img.width else img.convert("RGB")
+            resized.save(target, "JPEG", quality=90)
         return target
+    except Exception as e:
+        log.info("사진 복사본을 못 만들어 원본으로 올려요 (%s): %s", path.name, e.__class__.__name__)
+        return path
 
 
 def mark_used(photo_set):
