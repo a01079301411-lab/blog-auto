@@ -144,6 +144,29 @@ def check_login():
         return publisher.is_logged_in(page)
 
 
+def photo_fallback(topic, photo_set):
+    """사진이 없으면 회사 안내 카드로 채우고 알린다. 남은 사진이 적으면 미리 알린다 (하루 한 번)."""
+    import cards
+    import notifier
+    folders, fresh = photos.stock()
+    mark = OUTPUT_DIR / ".photo_alert"
+    today = datetime.now().strftime("%Y-%m-%d")
+    alerted = mark.exists() and mark.read_text(encoding="utf-8") == today
+    if photo_set:
+        if folders == 0 and fresh < photos.SHARED_COUNT * 2 and not alerted:
+            notifier.notify(f"[이사 블로그] 사진이 거의 떨어졌어요: 안 쓴 현장 폴더 0개, 안 쓴 공용 사진 {fresh}장 (글 1~2편 분량). "
+                            "사진 폴더의 '공용'이나 새 현장 폴더에 작업 사진을 넣어 주세요. 같은 사진은 두 번 쓰지 않아요.")
+            mark.write_text(today, encoding="utf-8")
+        return photo_set
+    made = cards.make(topic, OUTPUT_DIR / "_cards" / datetime.now().strftime("%Y%m%d_%H%M%S"))
+    if not alerted:
+        notifier.notify(f"[이사 블로그] 이번 글에 넣을 사진이 없어요 (안 쓴 현장 폴더 {folders}개, 안 쓴 공용 사진 {fresh}장). "
+                        "회사 안내 카드 3장으로 대신 넣어요. 진짜 작업 사진이 훨씬 좋아요 — 사진 폴더의 '공용'이나 새 현장 폴더에 넣어 주세요.")
+        mark.write_text(today, encoding="utf-8")
+    log.info("사진이 없어서 회사 안내 카드 %s장으로 채웠어요.", len(made["files"]) if made else 0)
+    return made
+
+
 def save_pending(topic, photo_set, related, post, blocks, attempted=False):
     """attempted=True: 발행 버튼까지 누를 수 있는 단계에 들어갔다는 표시.
     다음 실행 때 이 글이 이미 블로그에 올라가 있는지 먼저 확인해서, 같은 글이 두 번 올라가지 않게 한다."""
@@ -413,6 +436,7 @@ def main():
         log.info("주제: %s / 키워드: %s / %s / %s / 구조 %s", topic["topic"], topic["keyword"],
                  topic["title_type"], topic["hook_type"], topic["variant"])
         photo_set = photos.add_descriptions(photos.pick(topic))
+        photo_set = photo_fallback(topic, photo_set)
         log.info("사진: %s", f"{photo_set['folder'].name} ({len(photo_set['files'])}장)" if photo_set else "없음")
         related = links.related(topic)
         log.info("내부링크 후보: %s개", len(related))

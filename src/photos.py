@@ -124,6 +124,20 @@ def _used_photo_names():
     return {name for r in history.load() for name in r.get("photos", [])}
 
 
+def stock():
+    """남은 사진: (안 쓴 현장 폴더 수, 아직 안 쓴 공용 사진 장수)."""
+    if not PHOTO_DIR.is_dir():
+        return 0, 0
+    folders = [f for f in PHOTO_DIR.iterdir() if f.is_dir() and f.name not in (USED_DIR_NAME, SHARED_DIR_NAME) and _images(f)]
+    shared = PHOTO_DIR / SHARED_DIR_NAME
+    used = _used_photo_names()
+    fresh = 0
+    if shared.is_dir():
+        for sub in [shared] + [p for p in shared.iterdir() if p.is_dir()]:
+            fresh += len([f for f in _images(sub) if f.name not in used])
+    return len(folders), fresh
+
+
 def pick(topic):
     """주제에 맞는 안 쓴 현장 폴더를 고른다.
     없으면 '공용' 폴더에서 몇 장을 고른다. 그것도 없으면 None (아무 사진이나 넣지 않음)."""
