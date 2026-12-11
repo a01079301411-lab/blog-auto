@@ -535,10 +535,15 @@ class App:
         self.tabs.add(short_box, text="숏폼 만들기")
         self.tabs.add(long_box, text="롱폼 만들기")
         self.tabs.add(fix_box, text="수정 요청 (편집팀)")
+        learn_box = ScrollFrame(self.tabs)
+        learn = ttk.Frame(learn_box.inner, style="Panel.TFrame", padding=12)
+        learn.pack(fill="both", expand=True)
+        self.tabs.add(learn_box, text="바이럴 학습")
         self.tabs.bind("<<NotebookTabChanged>>", self._on_tab)
         self._build_short(short)
         self._build_long(self.long_tab)
         self._build_fix(fix)
+        self._build_learn(learn)
 
         # 오른쪽: 진행 기록 (위에서 아래까지 길게)
         lf = ttk.Frame(outer, style="Card.TFrame", padding=(14, 12))
@@ -906,7 +911,8 @@ class App:
         if not hasattr(self, "start_btn"):
             return
         tab = self.tabs.index(self.tabs.select())
-        self.start_btn.configure(text=["▶  숏폼 만들기", "▶  롱폼 만들기", "▶  수정 시작"][tab])
+        self.start_btn.configure(text=["▶  숏폼 만들기", "▶  롱폼 만들기", "▶  수정 시작",
+                                       "▶  학습 시작"][tab])
         if tab == 2 and not self.fix_folder.get() and self.last_output:
             self.fix_folder.set(self.last_output)
             self._load_fix_clips()
@@ -957,6 +963,81 @@ class App:
                   text="휴대폰: 드라이브 '숏폼_완성'의 영상 폴더에 '수정.txt'를 넣으면 그 숏폼을 고쳐서 "
                        "다시 넣어 줘요. 고친 기록은 결과 폴더의 '수정기록.txt'에 남아요.").pack(
             anchor="w", pady=(6, 0))
+
+    # ---------- 바이럴 학습 ----------
+
+    def _build_learn(self, tab: ttk.Frame) -> None:
+        from . import viral
+        lf = self._card(tab, "① 잘된 영상 링크", "인스타 릴스·유튜브 쇼츠·틱톡, 한 줄에 하나")
+        lf.outer.pack(fill="x")
+        self.learn_text = tk.Text(lf, height=8, wrap="none")
+        style_field(self.learn_text)
+        try:
+            with open(viral.LINKS, encoding="utf-8-sig") as f:
+                self.learn_text.insert("1.0", f.read().strip())
+        except OSError:
+            pass
+        self.learn_text.pack(fill="x")
+        br = ttk.Frame(lf, style="Card.TFrame")
+        br.pack(fill="x", pady=(8, 0))
+        ttk.Button(br, text="+  영상 파일 추가", style="Soft.TButton",
+                   command=self._pick_learn_files).pack(side="left")
+        ttk.Button(br, text="학습 노트 열기", style="Soft.TButton",
+                   command=self._open_learn_notes).pack(side="left", padx=6)
+        self.learn_redo = tk.BooleanVar(value=False)
+        ttk.Checkbutton(br, text="이미 배운 영상도 다시", variable=self.learn_redo,
+                        style="Card.TCheckbutton").pack(side="left", padx=6)
+        ttk.Label(lf, style="Sub.Card.TLabel", wraplength=520, justify="left",
+                  text="인스타가 내려받기를 막으면 그 영상은 휴대폰에 저장하거나 화면 녹화해서 "
+                       "[영상 파일 추가]로 넣어 주세요. 같은 영상의 다른 링크는 하나로 쳐요.").pack(
+            anchor="w", pady=(6, 0))
+
+        info = self._card(tab, "② 무엇을 배우나요", "영상 하나하나를 장면 단위로 해부")
+        info.outer.pack(fill="x", pady=(10, 0))
+        for line in ["첫 3초 훅: 무엇이 보이고, 무슨 글자·소리로 멈추게 하는지",
+                     "구성과 타이밍: 몇 초에 무슨 일이 일어나는지, 공개·반전은 언제인지",
+                     "컷 템포·카메라·편집 기술(효과, 전환, 스티커, 루프)",
+                     "글자·자막·소리, 설명글, 좋아요·댓글·저장 비율로 본 '왜 터졌나'",
+                     "이사업체·여친 있는 유부남·크로스핏에 쓰는 법"]:
+            ttk.Label(info, text="·  " + line, style="Card.TLabel").pack(anchor="w")
+        ttk.Label(info, style="Sub.Card.TLabel", wraplength=520, justify="left",
+                  text="배운 공식은 숏폼을 만들 때 기획자·작가·PD가 늘 함께 봐요. "
+                       "학습 노트는 viral_library 폴더의 '바이럴_학습노트.txt'.").pack(anchor="w", pady=(6, 0))
+        lib = viral.library()
+        done = sum(1 for v in lib.values() if v.get("hook_0_3s"))
+        self.learn_status = ttk.Label(tab, style="Sub.TLabel",
+                                      text=f"지금까지 해부한 영상 {done}개 / 알고 있는 영상 {len(lib)}개")
+        self.learn_status.pack(anchor="w", pady=(8, 0))
+
+    def _pick_learn_files(self) -> None:
+        for p in filedialog.askopenfilenames(title="잘된 영상 파일 고르기", filetypes=VIDEO_TYPES):
+            self.learn_text.insert("end", "\n" + os.path.abspath(p))
+
+    def _open_learn_notes(self) -> None:
+        from . import viral
+        path = viral.NOTES
+        if not os.path.exists(path):
+            path = os.path.join(viral.LIB_DIR, "시작_학습노트.txt")
+        if os.path.exists(path):
+            _open_folder(path)
+        else:
+            messagebox.showinfo(APP_TITLE, "아직 학습 노트가 없어요. [학습 시작]을 먼저 눌러 주세요.")
+
+    def _start_learn(self) -> None:
+        from . import viral
+        text = self.learn_text.get("1.0", "end").strip()
+        sources = viral.clean_links(text)
+        if not sources:
+            messagebox.showinfo(APP_TITLE, "배울 영상 링크나 파일을 넣어 주세요.")
+            return
+        os.makedirs(viral.LIB_DIR, exist_ok=True)
+        with open(viral.LINKS, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        argv = ["learn", "--file", viral.LINKS] + (["--redo"] if self.learn_redo.get() else [])
+        self.last_output = viral.LIB_DIR
+        self.stopping = False
+        self._set_running(True)
+        threading.Thread(target=self._run_long, args=(argv, "바이럴 학습"), daemon=True).start()
 
     def _pick_fix_folder(self) -> None:
         d = filedialog.askdirectory(title="숏폼 결과 폴더 고르기")
@@ -1098,7 +1179,7 @@ class App:
         env = {**os.environ, "SHORTFORM_GUI": "1", "PYTHONUNBUFFERED": "1",
                "PYTHONIOENCODING": "utf-8"}
         self.queue.put(("status", name))
-        self.queue.put(("log", f"\n===== {'' if name == '수정 요청' else '롱폼: '}{name} =====\n", False))
+        self.queue.put(("log", f"\n===== {'' if name in ('수정 요청', '바이럴 학습') else '롱폼: '}{name} =====\n", False))
         kwargs = {"creationflags": NO_WINDOW} if sys.platform == "win32" else \
             {"start_new_session": True}
         self.proc = subprocess.Popen(
@@ -1272,7 +1353,9 @@ class App:
     # ---------- 실행 ----------
 
     def _start(self) -> None:
-        if self.tabs.index(self.tabs.select()) == 2:
+        if self.tabs.index(self.tabs.select()) == 3:
+            self._start_learn()
+        elif self.tabs.index(self.tabs.select()) == 2:
             self._start_revise()
         elif self.tabs.index(self.tabs.select()) == 1:
             self._start_long()

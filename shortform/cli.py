@@ -485,6 +485,10 @@ def _guide_text(args) -> str:
         text += "\n\n" + args.lessons
     if getattr(args, "blueprint_text", ""):
         text += "\n\n" + args.blueprint_text
+    from . import viral
+    playbook = viral.prompt_text(args.guide)  # 사용자가 고른 바이럴 영상에서 배운 공식
+    if playbook:
+        text += "\n\n" + playbook
     return text
 
 
@@ -805,6 +809,32 @@ def cmd_auto(args) -> None:
         os.startfile(out)  # Windows: 결과 폴더 열기 (프로그램 창에서는 창이 대신 연다)
 
 
+def cmd_learn(args) -> None:
+    """바이럴 학습: 링크·파일을 하나하나 해부해서 바이럴 공식을 만든다."""
+    from . import __version__, viral
+
+    print(f"[바이럴 학습] (v{__version__})", flush=True)
+    if args.rebuild:
+        viral.build_playbook()
+        return
+    text = " ".join(args.sources)
+    path = args.file or ("" if args.sources else viral.LINKS)
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8-sig") as f:
+            text += "\n" + f.read()
+    sources = viral.clean_links(text)
+    if not sources:
+        sys.exit("배울 영상 링크나 파일을 넣어 주세요.")
+    print(f"  영상 {len(sources)}개 (같은 영상 중복 링크는 하나로)", flush=True)
+    n = viral.learn(sources, redo=args.redo)
+    lib = viral.library()
+    ok = sum(1 for v in lib.values() if v.get("hook_0_3s"))
+    print(f"\n바이럴 학습 끝! 새로 배운 영상 {n}개, 지금까지 해부한 영상 {ok}개.")
+    print(f"학습 노트: {viral.NOTES}")
+    if hasattr(os, "startfile") and not os.environ.get("SHORTFORM_GUI") and os.path.exists(viral.NOTES):
+        os.startfile(viral.NOTES)
+
+
 def cmd_revise(args) -> None:
     """수정 요청: PD가 담당자에게 나눠 주고, 바뀐 숏폼만 다시 만든다."""
     from . import progress, staff
@@ -1075,6 +1105,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--resolution", choices=["auto", "1080", "2160"], default="auto",
                    help="출력 해상도: auto/1080 = 1920x1080, 2160 = 촬영본이 4K면 4K (오래 걸려요)")
     s.set_defaults(func=cmd_long)
+
+    s = sub.add_parser("learn", help="바이럴 학습: 잘된 릴스·쇼츠 링크나 파일을 해부해서 공식을 배우기")
+    s.add_argument("sources", nargs="*", help="링크 또는 영상 파일 (없으면 viral_library/학습할_링크.txt)")
+    s.add_argument("--file", default="", help="링크가 적힌 txt 파일")
+    s.add_argument("--redo", action="store_true", help="이미 배운 영상도 다시 해부")
+    s.add_argument("--rebuild", action="store_true", help="영상은 그대로 두고 공식만 다시 만들기")
+    s.set_defaults(func=cmd_learn)
 
     s = sub.add_parser("revise", help="만든 숏폼 고치기: 요청을 PD가 담당자에게 나눠 그 부분만 다시")
     s.add_argument("folder", help="숏폼 결과 폴더")

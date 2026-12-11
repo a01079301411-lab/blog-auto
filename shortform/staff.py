@@ -389,6 +389,10 @@ def _context(project: dict, rec: Record, others: list[Record]) -> str:
         text = f"<creator_instructions>\n{a['direction']}\n</creator_instructions>\n\n" + text
     if a.get("blueprint_text"):
         text = a["blueprint_text"] + "\n\n" + text
+    from . import viral
+    playbook = viral.prompt_text(a.get("guide", ""))
+    if playbook:
+        text = playbook + "\n\n" + text
     text += f"\n  목표 길이: {a.get('min_len', 15):g}~{a.get('max_len', 60):g}초"
     if others:
         text += "\n\n<other_clips>\n" + "\n".join(

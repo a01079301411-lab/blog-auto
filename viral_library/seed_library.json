@@ -1,0 +1,217 @@
+{
+ "file_baloodalmation_christmas_gift": {
+  "source": "사용자가 보낸 화면 녹화 (인스타 @baloodalmation 'CHRISTMAS GIFT' 릴스)",
+  "status": "완료",
+  "learned": "2026-12-11",
+  "format": "VFX 그린스크린 템플릿 (참여형)",
+  "one_line": "밤길 트럭에서 선물 상자가 떨어져 카메라 앞에 착지하고, 손이 열면 안이 초록 화면 — 보는 사람이 자기 영상을 넣어 쓰는 템플릿",
+  "hook_0_3s": {
+   "visual": "0초부터 밤, 박스를 가득 실은 트럭이 화면을 가로지름 → 2.5초쯤 상자 하나가 떨어져 카메라 쪽으로 굴러옴",
+   "text_on_screen": "화면 글자 없음 (설명글 첫 단어 'CHRISTMAS GIFT'가 제목 역할)",
+   "audio": "말 없음, 효과음·음악만 (-23.7 LUFS, 무음 거의 없음)",
+   "why_it_stops_scroll": "첫 프레임부터 움직임 + 3초 안에 '어? 떨어졌다' 하는 예상 밖 사건, 1인칭 시점이라 내가 줍는 느낌"
+  },
+  "timeline": [
+   {
+    "start": 0.0,
+    "end": 2.5,
+    "what": "밤길, 박스 실은 트럭이 지나감",
+    "purpose": "상황 설정 + 움직임으로 시선 잡기"
+   },
+   {
+    "start": 2.5,
+    "end": 4.5,
+    "what": "상자 하나가 떨어져 굴러옴",
+    "purpose": "예상 밖 사건 = 훅"
+   },
+   {
+    "start": 4.5,
+    "end": 6.5,
+    "what": "상자가 카메라 바로 앞에 착지, 손전등 조명",
+    "purpose": "1인칭 몰입, '열어 볼까?' 궁금증"
+   },
+   {
+    "start": 6.5,
+    "end": 8.0,
+    "what": "손이 테이프를 뜯고 상자를 엶",
+    "purpose": "궁금증 최고조, 기대감"
+   },
+   {
+    "start": 8.0,
+    "end": 12.9,
+    "what": "상자 안이 초록 화면으로 5초 유지",
+    "purpose": "보는 사람이 자기 영상(선물·발표·소식)을 넣는 자리 = 저장 이유"
+   },
+   {
+    "start": 12.9,
+    "end": 13.0,
+    "what": "처음 장면으로 자연스럽게 반복",
+    "purpose": "무한 반복 재생으로 시청 시간 증가"
+   }
+  ],
+  "payoff": "상자를 여는 순간 = 무엇이든 넣을 수 있는 초록 화면 (공개는 보는 사람 몫)",
+  "ending_loop": "약 13초 영상이 끝나자마자 첫 장면으로 이어져 반복 재생",
+  "pacing": "컷 없이 한 번에 이어지는 원테이크 느낌(실제 컷 1번, 12.96초 반복 지점). 2초마다 새 사건(트럭→낙하→착지→개봉→화면)",
+  "text_and_subtitles": "영상 안 글자 0개. 이야기를 화면만으로 전달 → 언어 상관없이 전 세계로 퍼짐",
+  "editing_techniques": [
+   "3D/VFX 합성 (떨어지는 상자)",
+   "1인칭 손 연기",
+   "그린스크린 영역",
+   "카메라 흔들림·손전등 조명으로 실제처럼",
+   "끊김 없는 반복(루프)"
+  ],
+  "audio": "효과음(트럭, 떨어지는 소리, 테이프 뜯는 소리) 중심, 말 없음",
+  "camera": "세로, 1인칭(POV), 바닥 가까운 낮은 각도",
+  "caption_strategy": "대문자 제목(CHRISTMAS GIFT) + 장면 설명 한 줄, 시즌(크리스마스) 키워드",
+  "why_viral": [
+   "저장 7.8만 ≈ 좋아요 8.8만: '나중에 쓰려고' 저장하는 유틸리티 템플릿",
+   "공유 4.4만·리포스트 2,833: 친구·가족에게 보내는 선물 연출용",
+   "시즌 타이밍(크리스마스 직전)",
+   "글자 없이 그림만으로 이해 → 국경 없이 확산",
+   "13초 루프로 여러 번 재생"
+  ],
+  "engagement_read": "좋아요 8.8만, 댓글 881, 리포스트 2,833, 공유 4.4만, 저장 7.8만. 댓글보다 저장·공유가 압도적 → 감상용이 아니라 '쓰는' 콘텐츠",
+  "replicable_template": "평범한 상황 2초 → 예상 밖 사건(떨어짐·도착) → 1인칭으로 다가가 열기 → 안에 '보는 사람이 채울 자리' 또는 반전 공개 → 처음으로 루프. 15초 이하, 글자 최소",
+  "apply_ideas": [
+   {
+    "channel": "이사업체",
+    "idea": "이사 트럭에서 상자 하나가 떨어져 열어 보니 이사 전 엉망 집 → 이사 후 정리된 집 반전 공개 (그린스크린 자리에 실제 전후 영상)"
+   },
+   {
+    "channel": "여친 있는 유부남",
+    "idea": "택배 상자를 딸이 열면 안에서 아빠가 준비한 데이트 장소가 나오는 1인칭 반전"
+   },
+   {
+    "channel": "크로스핏",
+    "idea": "상자가 떨어져 열면 오늘의 와드(카드 와드 숫자) 공개 → 바로 운동 장면, 회원들이 저장해 두는 와드 카드"
+   }
+  ],
+  "score": 9,
+  "_measured": {
+   "duration": 23.54,
+   "loop_sec": 12.96,
+   "shots": 2,
+   "loudness_lufs": -23.7,
+   "silent_ratio": 0.03,
+   "size": "1080x1432 (화면 녹화)"
+  },
+  "_meta": {
+   "uploader": "baloodalmation",
+   "like_count": 88000,
+   "comment_count": 881,
+   "repost_count": 2833,
+   "share_count": 44000,
+   "save_count": 78000
+  }
+ },
+ "ig_DZz212YJGVG": {
+  "source": "https://www.instagram.com/reel/DZz212YJGVG/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "persianasmiami (마이애미 블라인드 업체)",
+   "like_count": 391690,
+   "comment_count": 7965,
+   "description": "🤣🤣🤣 gracias por la ayudita / 할부·10년 보증·무료 견적 + 전화번호 / #funnyreels #workshoplife"
+  }
+ },
+ "ig_DdFc80hs_vf": {
+  "source": "https://www.instagram.com/reel/DdFc80hs_vf/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "rosssmith",
+   "like_count": 561285,
+   "comment_count": 3221,
+   "description": "Omg Wait for the drop 😱 #art #surprise"
+  }
+ },
+ "ig_DdhrNVCIGDR": {
+  "source": "https://www.instagram.com/reel/DdhrNVCIGDR/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "tigrangertz",
+   "like_count": 86941,
+   "comment_count": 467,
+   "description": "Puma needs to stop interrupting Martin 😤"
+  }
+ },
+ "ig_DbEMfcIPZku": {
+  "source": "https://www.instagram.com/reel/DbEMfcIPZku/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "judysfamilycafe (가족 카페)",
+   "like_count": 29323,
+   "comment_count": 337,
+   "description": "Glad the pancake is okay 😎👌🥞"
+  }
+ },
+ "ig_DgKRDfSRgen": {
+  "source": "https://www.instagram.com/reel/DgKRDfSRgen/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "hkfcrugby (럭비 클럽)",
+   "like_count": 28722,
+   "comment_count": 23,
+   "description": "Friday Night Lights ⏳ 이번 금요일 홈경기 KO 8시"
+  }
+ },
+ "ig_DdMXaEnjA9B": {
+  "source": "https://www.instagram.com/reel/DdMXaEnjA9B/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "smashers",
+   "like_count": 27334,
+   "comment_count": 350,
+   "description": "what da"
+  }
+ },
+ "ig_Dds_EKxuzd2": {
+  "source": "https://www.instagram.com/reel/Dds_EKxuzd2/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "borodach.uae (두바이 바버샵)",
+   "like_count": 8687,
+   "comment_count": 25,
+   "description": "가게 주소·영업시간·예약 링크"
+  }
+ },
+ "ig_DdO7omTPaEO": {
+  "source": "https://www.instagram.com/reel/DdO7omTPaEO/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "oakhillspta (학교 학부모회)",
+   "like_count": 7972,
+   "comment_count": 85,
+   "description": "$30K 달성! '10초 공지 하나 찍는데 여러 번 실패함 😂' NG 공개 + 다음 목표 예고"
+  }
+ },
+ "ig_DeNKsqluQDL": {
+  "source": "https://www.instagram.com/reel/DeNKsqluQDL/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "thalescardoso.corretor (부동산 중개인)",
+   "like_count": 4675,
+   "comment_count": 118,
+   "description": "Pensa em algo bom 😅 (좋은 생각 해 봐)"
+  }
+ },
+ "ig_DfgL5SeviOx": {
+  "source": "https://www.instagram.com/reel/DfgL5SeviOx/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "judysfamilycafe (가족 카페)",
+   "like_count": 2008,
+   "comment_count": 26,
+   "description": "They see me rolling 🎶🥞😎 (밈 노래)"
+  }
+ },
+ "ig_Demv7nmzjtb": {
+  "source": "https://www.instagram.com/reel/Demv7nmzjtb/",
+  "status": "설명글만 (영상은 PC에서 학습 필요)",
+  "_meta": {
+   "uploader": "blabla_lizzypark (릴스 편집 강의)",
+   "like_count": 694,
+   "comment_count": 35,
+   "description": "릴스 퀄리티: 자막+애니메이션, 키프레임 움직임, 전환효과, 포인트 스티커, 배경음악+효과음"
+  }
+ }
+}

@@ -126,6 +126,10 @@ def blueprint(*, guide_key: str, guide_name: str, topic: str, direction: str = "
               f"<about_footage>\n{topic.strip() or '(설명 없음)'}\n</about_footage>\n")
     if direction.strip():
         prompt += f"<creator_instructions>\n{direction.strip()}\n</creator_instructions>\n"
+    from . import viral
+    playbook = viral.prompt_text(guide_key)
+    if playbook:  # 사용자가 직접 고른 바이럴 영상에서 배운 공식도 함께 반영
+        prompt += playbook + "\n"
     if sample.strip():
         prompt += f"<what_is_said_in_the_footage>\n{sample.strip()[:3000]}\n</what_is_said_in_the_footage>\n"
     prompt += ("\nFind the best-performing reference videos for this and write the editing "

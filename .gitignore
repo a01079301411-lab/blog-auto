@@ -21,3 +21,8 @@ youtube_read_token.json
 짤/
 템플릿.json
 .research_cache/
+viral_library/library.json
+viral_library/playbook.json
+viral_library/바이럴_학습노트.txt
+viral_library/videos/
+viral_library/*.tmp
