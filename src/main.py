@@ -453,6 +453,16 @@ def main():
     if not args.preview and not check_login():
         stop("네이버 로그인이 풀렸어요. 1_네이버로그인.bat 을 실행해 주세요.")
 
+    # 2026-12-11 사장님 지시: 사진 없이 올라간 글에 사진 넣기 — 업데이트 뒤 첫 실행 때 한 번만 (글은 지우지 않고 수정)
+    once = OUTPUT_DIR / ".add_photos_1211"
+    if not args.preview and not once.exists():
+        once.write_text(datetime.now().isoformat(timespec="seconds"), encoding="utf-8")
+        try:
+            import add_photos
+            add_photos.run()
+        except Exception as e:
+            log.info("사진 없는 글 고치기를 못 했어요 (글쓰기는 계속): %s", e)
+
     pending = None if args.preview else load_pending()
     if pending:
         topic, photo_set, related, post, blocks, attempted = pending
