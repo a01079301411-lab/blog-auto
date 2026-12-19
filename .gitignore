@@ -32,3 +32,4 @@ my_rules.json
 sfx/*/
 bgm/*
 !bgm/여기에_배경음악을_넣으세요.txt
+github_token.txt

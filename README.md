@@ -67,3 +67,14 @@ API 키가 없으면 규칙만으로 말자막을 만들고, 나머지는 검수
 ## 설치
 
 처음 한 번 `install.bat` (파이썬, FFmpeg, 필요한 부품, Claude API 키). 그다음부터는 열 때마다 자동 업데이트돼요.
+
+## 자동 업데이트 (저장소가 비공개일 때)
+
+저장소가 비공개라 깃허브 열쇠(토큰)가 있어야 업데이트를 받을 수 있어요.
+
+1. 깃허브 로그인 → 오른쪽 위 프로필 → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
+2. Repository access: **Only select repositories** → `blog-auto`
+3. Permissions → Repository permissions → **Contents: Read-only**
+4. 만든 열쇠(github_pat_...로 시작)를 복사해서 프로그램 폴더에 **github_token.txt** 파일로 저장 (메모장에 붙여넣고 저장)
+
+이 파일은 업데이트로 지워지지 않고, 깃허브에도 올라가지 않아요. 열쇠는 다른 사람에게 보내지 마세요.

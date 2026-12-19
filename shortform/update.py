@@ -10,12 +10,16 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 import zipfile
 
 REPO = "a01079301411-lab/blog-auto"
 BRANCH = "claude/ecstatic-lamport-5i53ft"
 ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}"
+# 저장소가 비공개면 깃허브 열쇠(토큰)가 있어야 받을 수 있다. 프로그램 폴더의 github_token.txt에 넣는다
+API_ZIP_URL = f"https://api.github.com/repos/{REPO}/zipball/{BRANCH}"
+TOKEN_FILE = "github_token.txt"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -124,12 +128,41 @@ def tidy_settings(root: str = ROOT) -> None:
     _write_if_changed(path, text, _render(template, values, extra))
 
 
+def _token(root: str) -> str:
+    tok = os.environ.get("SHORTFORM_GITHUB_TOKEN", "").strip()
+    if not tok:
+        try:
+            with open(os.path.join(root, TOKEN_FILE), encoding="utf-8-sig") as f:
+                tok = f.read().strip()
+        except OSError:
+            tok = ""
+    return tok
+
+
+def _download(root: str, url: str) -> bytes:
+    tok = _token(root)
+    if tok:
+        req = urllib.request.Request(API_ZIP_URL, headers={
+            "Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json",
+            "User-Agent": "studio-updater"})
+    else:
+        req = urllib.request.Request(url, headers={"User-Agent": "studio-updater"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            hint = ("github_token.txt의 열쇠가 틀렸거나 기간이 끝났어요" if tok else
+                    "저장소가 비공개라 프로그램 폴더에 github_token.txt(깃허브 열쇠)가 필요해요")
+            raise RuntimeError(f"{hint} (HTTP {e.code})") from e
+        raise
+
+
 def update(root: str = ROOT, url: str = ZIP_URL) -> list[str]:
     """바뀐 파일을 덮어쓰고, 바뀐 파일 경로 목록을 돌려준다."""
     if os.environ.get("SHORTFORM_NO_UPDATE") or os.path.isdir(os.path.join(root, ".git")):
         return []  # 개발용 폴더(git)에서는 덮어쓰지 않는다
-    with urllib.request.urlopen(url, timeout=15) as resp:
-        data = resp.read()
+    data = _download(root, url)
 
     changed = []
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
