@@ -26,3 +26,9 @@ viral_library/playbook.json
 viral_library/바이럴_학습노트.txt
 viral_library/videos/
 viral_library/*.tmp
+# 리즈 편집 스튜디오: 사용자 파일
+my_rules.json
+*_프리미어/
+sfx/*/
+bgm/*
+!bgm/여기에_배경음악을_넣으세요.txt

@@ -22,8 +22,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # 사용자가 고쳐 쓰는 파일은 이미 있으면 덮어쓰지 않는다 (settings.ini는 아래에서 병합)
 KEEP = {"settings.ini"}
 
-# 없앤 설정: 사용자 파일에 남아 있어도 지운다 (확대·효과음은 이질감이 있어 기능을 뺐다)
-REMOVED = {"zoom", "sfx"}
+# 없앤 설정: 사용자 파일에 남아 있어도 지운다 (v11 리모델링으로 예전 숏폼·롱폼 설정은 모두 정리)
+REMOVED = {"zoom", "accounts", "auto_color", "bgm_source", "bgm_volume", "burned_subs", "capcut", "count", "cover_intro", "direction", "fillers", "fix_subtitles", "focus", "font", "guide", "inserts", "karaoke", "long_auto_color", "long_bgm_source", "long_bgm_volume", "long_capcut", "long_chapter_titles", "long_commerce", "long_context", "long_fillers", "long_fix_subtitles", "long_font", "long_frames", "long_inserts", "long_jumpcut", "long_minutes", "long_model", "long_resolution", "long_review", "long_subtitles", "long_thumbnail", "long_voice_enhance", "max_len", "merge", "min_len", "pd_review", "per_account", "research", "retention", "review", "review_wait", "speaker", "style", "sub_pop", "subtitles", "thumbnail", "upload", "voice_enhance", "watch", "watch_base"}
 
 # 마지막으로 받은 기본 settings.ini. 사용자가 바꾼 값과 기본값을 구분하는 데 쓴다
 SETTINGS_BASE = ".settings_base.ini"

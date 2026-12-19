@@ -1,0 +1,99 @@
+{
+  "_설명": "편집 기준 수치. 코드는 이 파일만 읽어요. 기준이 바뀌면 숫자만 고치면 됩니다. (채주부 가이드 v2 + 오늘의가족 분석 기준, 2026-12-19)",
+
+  "format": {
+    "short": {"width": 1080, "height": 1920},
+    "long":  {"width": 1920, "height": 1080},
+    "short_max_seconds": 90
+  },
+
+  "speech_caption": {
+    "max_chars": 26,
+    "max_width_ratio": 0.70,
+    "short_max_chars": 16,
+    "creator_color": "#FFFFFF",
+    "other_color": "#FFF000",
+    "font": ["Pretendard ExtraBold", "Pretendard Bold", "Pretendard", "GmarketSans Bold", "Gmarket Sans TTF Bold", "NanumSquare ExtraBold", "Malgun Gothic Bold", "맑은 고딕"],
+    "short": {"size": 62, "y": 1390, "upper_gap": 92, "stroke": 7},
+    "long":  {"size": 66, "y": 930, "upper_gap": 75, "stroke": 6},
+    "stroke_color": "#000000",
+    "lead_tolerance_ms": 0,
+    "lag_tolerance_ms": 80,
+    "hide_after_gap": 2.0,
+    "ellipsis_after_gap": 3.0,
+    "stack_max_prev_speech": 2.0,
+    "stack_max_gap": 0.5,
+    "merge_comma_head_chars": 10,
+    "min_tail_chars": 3
+  },
+
+  "emphasis": {
+    "color": "#FF0000",
+    "max_size": 120,
+    "short_size": 96,
+    "long_size": 110,
+    "loudness_over_speaker_db": 9.0
+  },
+
+  "bracket_caption": {"color": "#FFFFFF", "scale": 0.82},
+  "punch_caption": {"color": "#FFE14D", "max_count": 4, "size_short": 104, "size_long": 112, "y_short": 960, "y_long": 540},
+  "laugh_fill": {"color": "#FFE14D", "max_count": 1, "text": "ㅋㅋㅋㅋㅋㅋ"},
+
+  "title_box": {
+    "lines": 2, "line1_color": "#FFFFFF", "line2_color": "#FF3B30",
+    "box_color": "#000000", "box_opacity": 0.85,
+    "start": 0.0, "end": 6.0, "y": 250, "max_chars_per_line": 16, "size": 64,
+    "banned_words": ["10명 중 9명", "10명중 9명", "99%", "절대", "100%", "아무도 못"]
+  },
+
+  "crop": {
+    "lead": 0.5, "max_seconds": 10.0, "max_scale": 2.0, "min_scale": 1.25,
+    "per_2min_min": 5, "per_2min_max": 10, "per_2min_static_max": 20,
+    "short_min": 2, "short_max": 4,
+    "min_gap_between": 1.0
+  },
+
+  "sfx": {
+    "per_minute_min": 4, "per_minute_max": 8,
+    "short_min": 3, "short_max": 6,
+    "peak_dbfs": -23.0, "range_db": [-25.0, -21.0],
+    "onset_threshold_dbfs": -45.0,
+    "track": 6,
+    "kinds": ["팝업", "충격", "전환", "코믹", "긴장", "귀여운", "공격", "당황", "물음표", "슬픈"]
+  },
+
+  "bgm": {"normalize_lufs": -14.0, "speech_gain_db": -18.0, "idle_gain_db": -10.0, "fade": 0.25, "merge_gap": 0.8, "target_lufs": -14.0,
+          "_설명": "배경음악을 -14 LUFS로 맞춘 뒤 대사 구간은 -18dB(덕킹), 대사 없는 구간은 -10dB(약 -24 LUFS 근처)"},
+
+  "structure_short": {
+    "first_action_max": 1.0,
+    "reason_to_watch_max": 5.0,
+    "min_seconds": 30.0,
+    "min_attempts": 2,
+    "punch_to_end_max": 0.5,
+    "median_target": 45.0
+  },
+
+  "retention": {
+    "silence_max": 1.5,
+    "static_max_short": 6.0,
+    "static_max_long": 15.0,
+    "long_rehook_every": [60, 90],
+    "long_cold_open_max": 15.0
+  },
+
+  "text": {
+    "banned_punct": [".", "…"],
+    "max_dots": 2,
+    "profanity": {"씨발": "시x", "시발": "시x", "씨바": "시x", "병신": "병x", "좆": "x", "지랄": "지x", "새끼": "새x"},
+    "abbreviations_ok": ["TV", "SNS", "PD", "CCTV", "PC", "OK", "MBTI", "AI", "KTX", "SUV", "BTS"]
+  },
+
+  "metadata": {"short_title_max": 28, "hashtags": [3, 5],
+    "strong_words": ["반전", "몰래", "먹이기", "마술", "만 원", "만원", "사줌", "용돈", "마지막"]},
+
+  "premiere": {
+    "center_mode": "fraction_of_frame",
+    "_center_mode_설명": "크롭 위치가 프리미어에서 어긋나면 fraction_of_width 로 바꿔 보세요"
+  }
+}
