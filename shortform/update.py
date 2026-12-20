@@ -250,7 +250,7 @@ def _ask_token(root: str, reason: str) -> bool:
     print("    - Token name: 아무 이름 (예: 편집기 업데이트)")
     print("    - Expiration: No expiration (또는 1년)")
     print("    - Repository access: Only select repositories → blog-auto 선택")
-    print("    - Permissions → Repository permissions → Contents: Read-only")
+    print("    - Permissions → [+ Add permissions] → 검색칸에 Contents → 체크 (Read-only 그대로)")
     print("    - 맨 아래 [Generate token] → 생긴 열쇠(github_pat_...) 복사")
     print(" 2) 이 창에 붙여넣고 Enter (마우스 오른쪽 클릭 = 붙여넣기)")
     print("    ※ 열쇠는 이 컴퓨터의 github_token.txt에만 저장돼요. 채팅에는 절대 붙여넣지 마세요.")

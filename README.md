@@ -77,7 +77,7 @@ API 키가 없으면 규칙만으로 말자막을 만들고, 나머지는 검수
 
 1. 깃허브 로그인 → 오른쪽 위 프로필 → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
 2. Repository access: **Only select repositories** → `blog-auto`
-3. Permissions → Repository permissions → **Contents: Read-only**
+3. Permissions → **+ Add permissions** → 검색칸에 `Contents` → 체크 (**Read-only** 그대로)
 4. 만든 열쇠(github_pat_...로 시작)를 복사해서 프로그램 폴더에 **github_token.txt** 파일로 저장 (메모장에 붙여넣고 저장)
 
 이 파일은 업데이트로 지워지지 않고, 깃허브에도 올라가지 않아요. 열쇠는 다른 사람에게 보내지 마세요.
