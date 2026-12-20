@@ -36,7 +36,7 @@ class Cue:
     start: float
     end: float
     text: str
-    kind: str = "speech"     # speech / bracket / punch / laugh / title
+    kind: str = "speech"     # speech / bracket / sub(보조) / punch / laugh / title
     speaker: str = ""
     creator: bool = True
     emphasis: bool = False   # 소리 지름·화냄: 빨간색 + 크게
@@ -56,6 +56,8 @@ class Cue:
             return sc["creator_color"] if self.creator else sc["other_color"]
         if self.kind == "bracket":
             return r["bracket_caption"]["color"]
+        if self.kind == "sub":
+            return r["sub_caption"]["color"]
         if self.kind in ("punch", "laugh"):
             return r["punch_caption"]["color"]
         return "#FFFFFF"

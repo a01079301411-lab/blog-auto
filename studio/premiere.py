@@ -18,7 +18,7 @@ from .config import rules
 from .model import Project
 
 VIDEO_TRACKS = {"bracket": 2, "speech:single": 3, "speech:lower": 3, "speech:upper": 4,
-                "punch": 5, "laugh": 5, "title": 6}
+                "punch": 5, "laugh": 5, "sub": 5, "title": 6}
 
 
 def rate_of(fps: float) -> tuple[int, bool]:

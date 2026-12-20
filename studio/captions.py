@@ -38,10 +38,13 @@ def _font(size: int, path: str):
 
 
 @functools.cache
-def font_path() -> str:
+def font_path(style: str = "speech_caption") -> str:
+    """자막 종류(rules.json의 항목 이름)별 글꼴 파일. 말자막 = KoPub 바탕체 Medium."""
     try:
         from shortform import fonts
-        path, _ = fonts.find_or_fallback(rules()["speech_caption"]["font"])
+        r = rules()
+        names = r.get(style, {}).get("font") or r["speech_caption"]["font"]
+        path, _ = fonts.find_or_fallback(names)
         return path
     except Exception:
         return ""

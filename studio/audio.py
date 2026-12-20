@@ -1,7 +1,8 @@
 """효과음(4단계)과 배경음악.
 
 효과음
-- sfx/<종류>/ 폴더(또는 파일 이름에 종류가 들어간 파일)에서 고른다. 없으면 기본음을 만들어 쓴다.
+- sfx 폴더 아래 어디든(<종류>/, '<종류> 효과음'/ 폴더, 또는 채주부 효과음 목록에 있는 파일 이름)에서 고른다.
+  없으면 함께 배포된 sfx_library, 그래도 없으면 기본음을 만들어 쓴다.
 - 파형이 시작되는 지점을 맞추기 위해 앞부분 무음(-45dBFS 미만)을 잘라내고,
   피크를 -23dBFS로 맞춘 모노 WAV를 패키지에 넣는다 → 프리미어에서 클립 시작 = 소리 시작, 볼륨 0dB.
 배경음악
@@ -107,22 +108,65 @@ def synth(kind: str) -> np.ndarray:
     return np.concatenate([pad, s.astype(np.float32)])
 
 
+LIBRARY_DIR = os.path.join(ROOT, "sfx_library")  # 프로그램과 함께 배포되는 가이드 효과음
+CATALOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sfx_catalog.json")
+
+
+def _key(name: str) -> str:
+    return "".join(name.lower().split()).replace("_", "")
+
+
+def _catalog() -> dict[str, str]:
+    """파일 이름(정규화) → 종류. 채주부 프로젝트의 효과음 정리 목록."""
+    import json
+    try:
+        with open(CATALOG, encoding="utf-8") as fp:
+            data = json.load(fp)
+    except (OSError, ValueError):
+        return {}
+    return {_key(n): kind for kind, names in data.items() if not kind.startswith("_") for n in names}
+
+
+def kind_of(path: str) -> str | None:
+    """효과음 파일의 종류: 폴더 이름('공격', '공격 효과음') → 목록 → 파일 이름 순."""
+    kinds = rules()["sfx"]["kinds"]
+    parent = os.path.basename(os.path.dirname(path))
+    for k in kinds:
+        if parent in (k, f"{k} 효과음", f"{k}효과음"):
+            return k
+    stem = os.path.splitext(os.path.basename(path))[0]
+    hit = _catalog().get(_key(stem))
+    if hit:
+        return hit
+    return next((k for k in kinds if k in stem), None)
+
+
+def _all_audio(folder: str) -> list[str]:
+    out = []
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d != "_기본_자동생성"]
+        out += [os.path.join(root, f) for f in files if f.lower().endswith(AUDIO_EXT)]
+    return sorted(out)
+
+
 def library(kind: str) -> list[str]:
-    files = []
-    folder = os.path.join(SFX_DIR, kind)
-    os.makedirs(folder, exist_ok=True)  # 종류별 폴더를 만들어 두면 사용자가 어디에 넣을지 바로 보인다
-    if os.path.isdir(folder):
-        files += [p for p in sorted(glob.glob(os.path.join(folder, "*"))) if p.lower().endswith(AUDIO_EXT)]
-    files += [p for p in sorted(glob.glob(os.path.join(SFX_DIR, "*")))
-              if p.lower().endswith(AUDIO_EXT) and kind in os.path.basename(p)]
-    if not files:
-        default_dir = os.path.join(SFX_DIR, "_기본_자동생성")
-        os.makedirs(default_dir, exist_ok=True)
-        path = os.path.join(default_dir, f"{kind}.wav")
-        if not os.path.exists(path):
-            write_wav(path, synth(kind))
-        files = [path]
-    return files
+    """사용자 sfx 폴더(하위 폴더 전부) + 함께 배포된 sfx_library. 둘 다 없으면 기본음."""
+    os.makedirs(os.path.join(SFX_DIR, kind), exist_ok=True)  # 종류별 폴더를 만들어 두면 어디에 넣을지 바로 보인다
+    files, seen = [], set()
+    for folder in (SFX_DIR, LIBRARY_DIR):
+        for p in _all_audio(folder) if os.path.isdir(folder) else []:
+            name = os.path.basename(p).lower()
+            if kind_of(p) == kind and name not in seen:  # 같은 파일을 양쪽에 넣어도 한 번만
+                seen.add(name)
+                files.append(p)
+    if files:
+        return files
+    default_dir = os.path.join(SFX_DIR, "_기본_자동생성")
+    os.makedirs(default_dir, exist_ok=True)
+    path = os.path.join(default_dir, f"{kind}.wav")
+    if not os.path.exists(path):
+        write_wav(path, synth(kind))
+    return [path]
 
 
 def onset(data: np.ndarray, threshold_dbfs: float) -> int:

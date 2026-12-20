@@ -327,7 +327,7 @@ def finish(p: Project, pkg: str, *, preview: bool, notes: list[str] | None = Non
     # 자막 그림
     img_dir = os.path.join(pkg, "자막")
     shutil.rmtree(img_dir, ignore_errors=True)
-    names = {"speech": "말", "bracket": "괄호", "punch": "펀치", "laugh": "ㅋㅋ", "title": "제목"}
+    names = {"speech": "말", "bracket": "괄호", "sub": "보조", "punch": "펀치", "laugh": "ㅋㅋ", "title": "제목"}
     for i, c in enumerate(sorted(p.cues, key=lambda c: c.start), 1):
         c.image = os.path.join("자막", f"{i:04}_{names.get(c.kind, c.kind)}.png")
         graphics.render(c, p.width, p.height, p.fmt, os.path.join(pkg, c.image))

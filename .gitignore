@@ -33,3 +33,8 @@ sfx/*/
 bgm/*
 !bgm/여기에_배경음악을_넣으세요.txt
 github_token.txt
+# 가이드 글꼴(KoPub 바탕체·본고딕)은 프로그램과 함께 배포
+!fonts/KoPubWorld_Batang_Medium.ttf
+!fonts/NotoSansKR-Medium.ttf
+!fonts/NotoSansKR-Bold.ttf
+!fonts/NotoSansKR-Black.ttf
