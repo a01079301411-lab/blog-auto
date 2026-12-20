@@ -186,10 +186,17 @@ def prepare_sfx(kind: str, index: int, out_path: str) -> tuple[str, float, float
         data = synth(kind)
     lead = onset(data, sx["onset_threshold_dbfs"])
     data = data[lead:]
+    th = 10 ** (sx["onset_threshold_dbfs"] / 20)
+    tail = np.flatnonzero(np.abs(data) > th)
+    if len(tail):
+        data = data[:int(tail[-1]) + int(0.05 * SR)]  # 뒤쪽 무음도 자른다
+    cut = len(data) > int(sx.get("max_seconds", 4.0) * SR)
+    if cut:  # 긴 효과음(음악처럼 긴 파일)은 앞부분만 쓰고 부드럽게 줄인다
+        data = data[:int(sx.get("max_seconds", 4.0) * SR)].copy()
     peak = float(np.abs(data).max()) if len(data) else 0.0
     if peak > 0:
         data = data * (10 ** (sx["peak_dbfs"] / 20) / peak)
-    fade = min(len(data), int(0.02 * SR))
+    fade = min(len(data), int((0.4 if cut else 0.02) * SR))
     if fade:
         data[-fade:] *= np.linspace(1, 0, fade)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
