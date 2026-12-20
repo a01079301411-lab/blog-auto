@@ -187,6 +187,12 @@ def update(root: str = ROOT, url: str = ZIP_URL) -> list[str]:
             except FileNotFoundError:
                 pass
             os.makedirs(os.path.dirname(dest), exist_ok=True)
+            if rel == "update.bat" and os.environ.get("STUDIO_FROM_BAT"):
+                # 지금 실행 중인 update.bat을 바로 덮으면 깨진다 → .new로 두고 bat 마지막 줄이 바꾼다
+                with open(dest + ".new", "wb") as f:
+                    f.write(new)
+                changed.append(rel)
+                continue
             tmp = dest + ".new"
             with open(tmp, "wb") as f:
                 f.write(new)
@@ -216,5 +222,111 @@ def main() -> None:
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+TOKEN_PAGE = "https://github.com/settings/personal-access-tokens/new"
+
+
+def _check_token(tok: str) -> int:
+    """열쇠로 저장소를 볼 수 있는지 확인. HTTP 상태 코드 (0 = 인터넷 문제)."""
+    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}", headers={
+        "Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json", "User-Agent": "studio-updater"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except OSError:
+        return 0
+
+
+def _ask_token(root: str, reason: str) -> bool:
+    """깃허브 열쇠를 한 번 받아 github_token.txt에 저장. 저장했으면 True."""
+    import webbrowser
+    print()
+    print("=" * 60)
+    print(f" {reason}")
+    print(" 깃허브 열쇠(토큰)를 한 번만 넣으면 다음부터는 자동으로 업데이트돼요.")
+    print("=" * 60)
+    print(" 1) 지금 열리는 깃허브 화면에서 (로그인 필요)")
+    print("    - Token name: 아무 이름 (예: 편집기 업데이트)")
+    print("    - Expiration: No expiration (또는 1년)")
+    print("    - Repository access: Only select repositories → blog-auto 선택")
+    print("    - Permissions → Repository permissions → Contents: Read-only")
+    print("    - 맨 아래 [Generate token] → 생긴 열쇠(github_pat_...) 복사")
+    print(" 2) 이 창에 붙여넣고 Enter (마우스 오른쪽 클릭 = 붙여넣기)")
+    print("    ※ 열쇠는 이 컴퓨터의 github_token.txt에만 저장돼요. 채팅에는 절대 붙여넣지 마세요.")
+    print()
+    try:
+        webbrowser.open(TOKEN_PAGE)
+    except Exception:
+        pass
+    for _ in range(3):
+        tok = input(" 열쇠 붙여넣기 (그만두려면 그냥 Enter): ").strip().strip('"')
+        if not tok:
+            return False
+        code = _check_token(tok)
+        if code == 200:
+            with open(os.path.join(root, TOKEN_FILE), "w", encoding="utf-8") as f:
+                f.write(tok)
+            print(" ✔ 열쇠 확인 완료! 저장했어요.")
+            return True
+        if code == 0:
+            print(" 인터넷 연결을 확인해 주세요.")
+        else:
+            print(f" 이 열쇠로는 저장소를 볼 수 없어요 (HTTP {code}). blog-auto 선택·Contents 읽기 권한을 확인하고 다시 붙여넣어 주세요.")
+    return False
+
+
+def desktop(root: str = ROOT) -> int:
+    """바탕화면 '업데이트' 아이콘: 열쇠가 없으면 받아서 저장하고, 업데이트하고, 창을 잠시 띄워 둔다."""
+    from_bat = bool(os.environ.get("STUDIO_FROM_BAT"))
+    print("=" * 60)
+    print(" 리즈 편집 스튜디오 업데이트")
+    print("=" * 60)
+    ok = False
+    for attempt in range(2):
+        if not _token(root) and not _ask_token(root, "처음 한 번: 깃허브 열쇠가 필요해요 (저장소가 비공개라서)"):
+            break
+        try:
+            print(" 최신 버전을 받는 중...", flush=True)
+            changed = update(root)
+        except RuntimeError as e:
+            print(f" 실패: {e}")
+            if attempt == 0 and _token(root) and "HTTP 40" in str(e):
+                try:
+                    os.remove(os.path.join(root, TOKEN_FILE))  # 틀린 열쇠는 지우고 다시 받는다
+                except OSError:
+                    pass
+                if _ask_token(root, "열쇠가 틀렸거나 기간이 끝났어요. 새 열쇠를 넣어 주세요"):
+                    continue
+            break
+        except Exception as e:
+            print(f" 실패 ({type(e).__name__}: {e}) — 인터넷 연결을 확인해 주세요.")
+            break
+        if changed:
+            print(f" ✔ {len(changed)}개 파일을 새 버전으로 바꿨어요.")
+            if "requirements.txt" in changed:
+                print(" 필요한 부품 설치 중...", flush=True)
+                subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-warn-script-location",
+                                "-r", os.path.join(root, "requirements.txt")])
+        else:
+            print(" ✔ 이미 최신 버전이에요.")
+        ok = True
+        break
+    try:
+        from . import shortcut
+        shortcut.create()
+        shortcut.create_update()
+    except Exception:
+        pass
+    print()
+    print(" 완료! 이제 바탕화면 아이콘으로 프로그램을 여세요." if ok else
+          " 업데이트하지 못했어요. 이 창을 캡처해서 보내 주세요.")
+    if not from_bat:
+        input(" Enter를 누르면 닫혀요...")
+    return 0 if ok else 1
+
+
 if __name__ == "__main__":
+    if "--desktop" in sys.argv:
+        sys.exit(desktop())
     main()

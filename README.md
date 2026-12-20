@@ -73,6 +73,8 @@ API 키가 없으면 규칙만으로 말자막을 만들고, 나머지는 검수
 
 저장소가 비공개라 깃허브 열쇠(토큰)가 있어야 업데이트를 받을 수 있어요.
 
+바탕화면의 **리즈 편집 스튜디오 업데이트** 아이콘(또는 update.bat)을 더블클릭하면, 열쇠가 없을 때 깃허브 화면을 열어 주고 열쇠를 붙여넣을 칸이 나와요. 한 번 넣으면 저장돼서 다음부터는 더블클릭만 하면 돼요. 직접 만들 때는:
+
 1. 깃허브 로그인 → 오른쪽 위 프로필 → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
 2. Repository access: **Only select repositories** → `blog-auto`
 3. Permissions → Repository permissions → **Contents: Read-only**

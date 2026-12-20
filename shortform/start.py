@@ -36,6 +36,11 @@ def main() -> None:
     except Exception:
         _tell(traceback.format_exc())
         sys.exit(1)
+    try:  # 바탕화면에서 바로 업데이트할 수 있게 '업데이트' 아이콘을 만들어 둔다 (이미 있으면 그대로)
+        from shortform import shortcut
+        shortcut.create_update()
+    except Exception:
+        pass
     gui.main()
 
 
