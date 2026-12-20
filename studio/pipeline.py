@@ -94,6 +94,7 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     sentences = []
     silences = []
     timeline = sync.Timeline()
+    stretched = 0
     for i, s in enumerate(sources):
         progress.sub(i, len(sources))
         if not s.channels:
@@ -101,8 +102,9 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
         tr = transcribe(s.path, model=model, cache=os.path.join(work, f"음성인식_{i + 1}.json"))
         ws = [Word(w.start + s.start, w.end + s.start, w.text) for w in tr.words if w.text.strip()]
         mono = analyze.audio_mono(s.path)
-        analyze.word_loudness(ws, mono, s.start)
         timeline.add(s.start, mono)
+        stretched += timeline.fix_words(ws)  # 무음까지 먹은 단어 → 실제 말소리 시작으로
+        analyze.word_loudness(ws, mono, s.start)
         words += ws
         for se in tr.sentences:
             se.start += s.start
@@ -140,6 +142,7 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     sync_stats: dict = {}
     cues, candidates = captions.build_cues(utterances, words, fmt=fmt, width=W, duration=p.duration, cuts=p.cuts,
                                            timeline=timeline, stats=sync_stats)
+    sync_stats["stretched"] = stretched
     p.meta["sync"] = sync_stats
     timings["말자막 (AI 다듬기 포함)"] = time.time() - t0
     p.cues = cues
@@ -159,9 +162,11 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     t0 = time.time()
     pd = None
     if use_ai:
-        frames = _frames(p)
         notes = _notes(p, silences, statics, words)
-        pd = plan.pd_plan(p, frames, notes, client=client)
+        if p.fmt != "short" and p.duration > 300:
+            pd = plan.pd_long(p, lambda a, b, n: _frames(p, a, b, n), notes, client=client)
+        else:
+            pd = plan.pd_plan(p, _frames(p), notes, client=client)
     p.meta["ai_used"] = bool(use_ai and pd)
     timings["PD 기획 (AI)"] = time.time() - t0
     shaky = _apply_plan(p, pd, scans)
@@ -207,9 +212,12 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     return pkg
 
 
-def _frames(p: Project) -> list[tuple[float, str]]:
-    n = 16 if p.fmt == "short" else min(40, max(16, int(p.duration / 30)))
-    times = [min(p.duration - 0.1, 0.3 + (p.duration - 0.6) * k / max(n - 1, 1)) for k in range(n)]
+def _frames(p: Project, a: float = 0.0, b: float | None = None, n: int | None = None) -> list[tuple[float, str]]:
+    b = p.duration if b is None else b
+    if n is None:
+        n = 16 if p.fmt == "short" else min(40, max(16, int(p.duration / 30)))
+    span = b - a
+    times = [min(p.duration - 0.1, a + 0.3 + (span - 0.6) * k / max(n - 1, 1)) for k in range(n)]
     out = []
     for t in times:
         b64 = analyze.frame_jpeg(p, t, 360 if p.fmt == "short" else 480)
@@ -249,7 +257,10 @@ def _apply_plan(p: Project, pd: dict | None, scans: list[dict]) -> dict:
         s, e = max(0.0, b["start"]), min(dur, b["end"])
         if e - s >= 0.3 and b["text"].strip():
             p.cues.append(Cue(s, e, clean(b["text"]), kind="bracket"))
-    punches = sorted(pd.get("punches", []), key=lambda x: x["start"])[-r["punch_caption"]["max_count"]:]
+    n_punch = r["punch_caption"]["max_count"]
+    if p.fmt != "short":  # 롱폼은 5분마다 4개까지
+        n_punch = max(n_punch, round(n_punch * dur / 300))
+    punches = sorted(pd.get("punches", []), key=lambda x: x["start"])[-n_punch:]
     for b in punches:
         s, e = max(0.0, b["start"]), min(dur, b["end"])
         if e - s >= 0.2 and b["text"].strip():
@@ -277,7 +288,7 @@ def _apply_plan(p: Project, pd: dict | None, scans: list[dict]) -> dict:
         cx, cy = _snap_face(p, src, scans[si], s + 0.5, cx, cy, bw, bh)
         shake = analyze.shakiness(scans[si], src.start, s, e)
         shaky[round(s, 2)] = round(shake, 2)
-        if shake > 9:
+        if shake > rc.get("max_shake", 12):
             p.markers.append(Marker(s, "제안: 크롭 보류", f"흔들리는 화면이라 크롭하지 않았어요 ({c['target']}: {c['reason']})"))
             continue
         crop = Crop(round(s, 3), round(e, 3), round(scale, 3), round(cx, 1), round(cy, 1),

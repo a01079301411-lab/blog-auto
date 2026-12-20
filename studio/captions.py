@@ -300,7 +300,7 @@ def build_cues(utterances: list[Utterance], words: list[Word], *, fmt: str, widt
 
     cues.sort(key=lambda c: c.start)
     _timing(cues, duration, cuts, sc)
-    _stack(cues, sc)
+    _stack(cues, sc, cuts)
     return cues, candidates
 
 
@@ -317,14 +317,20 @@ def _timing(cues: list[Cue], duration: float, cuts: list[float], sc: dict) -> No
                     c.text = c.text.rstrip("~") + ".."
             else:
                 c.end = nxt
-        for cut in cuts:  # 컷 편집점에서 자막도 끝난다
-            if c.start + 0.05 < cut < c.end:
+        # 컷 편집점에서 자막도 끝난다. 단, 말이 아직 이어지는 중이면 자르지 않는다
+        # (말하는 도중 화면만 바뀌는 곳에서 자막이 0.1초 만에 사라지던 문제)
+        for cut in cuts:
+            if max(c.start, c.speech_end) - 0.05 < cut < c.end:
                 c.end = cut
                 break
         c.end = round(max(c.end, c.start + 0.1), 3)
 
 
-def _stack(cues: list[Cue], sc: dict) -> None:
+def _next_cut(cuts: list[float], t: float) -> float:
+    return min((c for c in cuts if c > t + 0.05), default=float("inf"))
+
+
+def _stack(cues: list[Cue], sc: dict, cuts: list[float] = ()) -> None:
     """두 사람 말: 겹치거나 앞사람 말이 2초 이하로 짧고 바로 이어지면 두 줄로 쌓는다."""
     i = 0
     while i < len(cues) - 1:
@@ -334,7 +340,8 @@ def _stack(cues: list[Cue], sc: dict) -> None:
                         and b.start - a.speech_end <= sc["stack_max_gap"])
         if a.speaker != b.speaker and a.line == "single" and (overlap or short_follow):
             a.line, b.line = "lower", "upper"
-            a.end = b.end  # 다음 자막이 나올 때 같이 사라진다
+            # 다음 자막이 나올 때 같이 사라진다 (단, 앞사람 말이 끝난 뒤 컷이 있으면 거기까지)
+            a.end = max(a.speech_end, min(b.end, _next_cut(cuts, a.speech_end)))
             i += 2
             continue
         i += 1

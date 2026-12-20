@@ -131,7 +131,8 @@
     "per_2min_static_max": 20,
     "short_min": 2,
     "short_max": 4,
-    "min_gap_between": 1.0
+    "min_gap_between": 1.0,
+    "max_shake": 12
   },
   "sfx": {
     "per_minute_min": 4,

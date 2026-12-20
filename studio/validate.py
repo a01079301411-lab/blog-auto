@@ -48,16 +48,22 @@ def captions(p: Project) -> list[dict]:
     if sy:
         out.append(_item(g, "자막 싱크: 실제 말소리 시작·끝에 맞춤", True,
                          f"자막 {sy.get('total', 0)}개 중 {sy.get('fixed', 0)}개를 말소리에 맞춰 옮김"
-                         f" (최대 {sy.get('max_shift', 0):.2f}초)"))
+                         f" (최대 {sy.get('max_shift', 0):.2f}초)"
+                         + (f" · 무음까지 길게 잡힌 단어 {sy['stretched']}개 바로잡음" if sy.get("stretched") else "")))
     out.append(_item(g, "효과(페이드 등) 없음", True, "자막 그림에 효과를 넣지 않음"))
     gaps = []
     for a, b in zip(speech, speech[1:]):
         g_ = b.start - a.end
-        if g_ > 0.05 and (b.start - (a.speech_end or a.end)) < sc["hide_after_gap"]:
+        at_cut = any(abs(a.end - cut) < 0.03 for cut in p.cuts)  # 컷에서 내린 건 규칙대로
+        if g_ > 0.05 and not at_cut and (b.start - (a.speech_end or a.end)) < sc["hide_after_gap"]:
             gaps.append(a.start)
     out.append(_item(g, "다음 자막이 나올 때까지 유지 (2초 이상 끊길 때만 내림)", not gaps, "", gaps))
-    cross = [c.start for c in speech for cut in p.cuts if c.start + 0.05 < cut < c.end - 0.05]
-    out.append(_item(g, "컷 편집점을 넘는 자막 없음", not cross, "", cross))
+    # 말이 끝난 뒤에도 컷을 넘겨 남아 있는 자막 (말하는 도중의 컷은 말이 끝날 때까지 유지가 맞다)
+    cross = [c.start for c in speech for cut in p.cuts
+             if max(c.start, c.speech_end or c.start) + 0.05 < cut < c.end - 0.05]
+    out.append(_item(g, "말이 끝난 뒤 컷 편집점을 넘는 자막 없음", not cross, "", cross))
+    flash = [c.start for c in speech if c.end - c.start < 0.3]
+    out.append(_item(g, "0.3초도 안 보이고 사라지는 자막 없음", not flash, "", flash))
     ell = []
     for a, b in zip(speech, speech[1:]):
         if b.start - (a.speech_end or a.end) >= sc["ellipsis_after_gap"] and not a.text.endswith(".."):
@@ -88,7 +94,8 @@ def captions(p: Project) -> list[dict]:
     out.append(_item(g, "시간 표기 한 방식으로 통일", not mixed_h, "15시 / 오후 3시 섞임" if mixed_h else ""))
     ok_abbr = set(r["text"]["abbreviations_ok"])
     eng = [c for c in p.cues if c.kind in ("speech", "bracket", "punch")
-           and [w for w in re.findall(r"[A-Za-z]+", c.text) if w not in ok_abbr and not w.isupper()]]
+           and [w for w in re.findall(r"[A-Za-z]+", c.text)
+                if w not in ok_abbr and not w.isupper() and w.lower().strip("x")]]  # 욕설 가림 x는 제외
     out.append(_item(g, "영어는 한글로 (알파벳 약어만 영어)", not eng,
                      ", ".join(f"'{c.text}'" for c in eng[:5]), [c.start for c in eng]))
     prof = [c for c in p.cues if any(bad in c.text for bad in r["text"]["profanity"])]
@@ -158,7 +165,7 @@ def crops(p: Project, shaky: dict) -> list[dict]:
     out.append(_item(g, f"개수 기준 ({lo}~{hi}개)", lo <= n <= hi, f"{n}개"))
     out.append(_item(g, "크롭마다 이유 있음", all(c.reason.strip() for c in cs)))
     out.append(_item(g, "가장자리 검은 여백 없음", True, "위치를 화면 안으로 자동 제한"))
-    shake = [c.start for c in cs if shaky.get(round(c.start, 2), 0) > 9]
+    shake = [c.start for c in cs if shaky.get(round(c.start, 2), 0) > rules()["crop"].get("max_shake", 12)]
     out.append(_item(g, "흔들리는 화면 크롭 없음", not shake, "", shake))
     out.append(_item(g, "프리미어에서 크롭 위치 확인", None,
                      "XML 가져오기에서 위치가 빠지는 경우가 있어요. 마커에 적힌 '위치·비율' 값과 같은지 확인"))

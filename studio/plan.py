@@ -235,3 +235,83 @@ def pd_plan(project, frames: list[tuple[float, str]], notes: str, *, client=None
         content.append({"type": "text", "text": "롱폼이므로 title_box는 null."})
     print("  PD 기획 중 (제목 박스·괄호/펀치 자막·크롭·효과음·구조 점검)", flush=True)
     return ai.ask(PD_SYSTEM, content, PD_SCHEMA, client=client, effort="high")
+
+
+# ------------------------------------------------------------ 롱폼: 구간별 PD 기획
+
+SECTION_SECONDS = 180.0
+
+
+def sections(duration: float, cuts: list[float]) -> list[tuple[float, float]]:
+    """약 3분씩, 되도록 컷 편집점에서 나눈 구간."""
+    n = max(1, round(duration / SECTION_SECONDS))
+    bounds = [0.0]
+    for k in range(1, n):
+        want = duration * k / n
+        near = min(cuts, key=lambda c: abs(c - want), default=want)
+        bounds.append(near if abs(near - want) < 30 else want)
+    bounds.append(duration)
+    return [(a, b) for a, b in zip(bounds, bounds[1:]) if b - a > 5]
+
+
+def pd_long(project, frame_fn, notes: str, *, client=None) -> dict | None:
+    """긴 영상은 한 번에 보면 크롭·효과음·재후킹이 턱없이 모자라므로 3분 구간마다 따로 기획하고 합친다.
+    전체 흐름(후킹·구조·제목·해시태그)은 전체를 훑는 기획 한 번에서 가져온다."""
+    from concurrent.futures import ThreadPoolExecutor
+    r = rules()
+    rc, rs = r["crop"], r["sfx"]
+    secs = sections(project.duration, project.cuts)
+
+    def one(ab):
+        a, b = ab
+        L = b - a
+        frames = frame_fn(a, b, max(8, min(16, round(L / 12))))
+        cues = [c for c in project.cues if a <= c.start < b]
+        head = (f"형식: 롱폼(가로) {project.width}x{project.height}, 전체 길이 {project.duration:.1f}초\n"
+                f"지금 맡은 부분: {a:.1f}~{b:.1f}초 ({L:.0f}초). 이 부분 안의 시각만 쓴다.\n"
+                f"출연자: {', '.join(c['name'] for c in project.cast) or '(없음)'}\n"
+                f"영상 설명: {project.context or '(없음)'}\n\n"
+                f"[이 부분에서 채울 양 — 가이드 기준]\n"
+                f"- 크롭 {round(rc['per_2min_min'] * L / 120)}~{round(rc['per_2min_max'] * L / 120)}개 (표정·행동·사물, 흔들리는 화면 제외)\n"
+                f"- 효과음 {round(rs['per_minute_min'] * L / 60)}~{round(rs['per_minute_max'] * L / 60)}개\n"
+                f"- 재후킹 제안 {max(1, round(L / 75))}곳 (suggestions의 kind를 '재후킹'으로, 60~90초마다 다음 장면 예고 자막이나 새 사건)\n"
+                f"- 괄호 자막은 대기·무음·상황 설명 구간마다, 펀치 자막은 이 부분에 0~1개\n"
+                f"- 배경음악은 이 부분에서 어울리는 곳 0~2구간 (8~40초)\n"
+                f"- title_box는 null, youtube·structure는 빈 값이어도 된다.\n\n"
+                f"[자동 탐지(전체)]\n{notes}\n\n[이 부분의 말자막]\n{_cue_lines(cues) or '(대사 없음)'}\n\n"
+                f"아래는 이 부분의 장면 사진과 그 시각이다.")
+        content = [{"type": "text", "text": head}]
+        for t, b64 in frames:
+            content.append({"type": "text", "text": f"— {t:.2f}초"})
+            content.append(ai.image(b64))
+        res = ai.ask(PD_SYSTEM, content, PD_SCHEMA, client=client, effort="medium")
+        if res:  # 맡은 부분 밖의 시각은 버린다
+            for key in ("brackets", "punches", "crops", "bgm"):
+                res[key] = [x for x in res.get(key, []) if a - 0.5 <= x["start"] < b]
+            for key in ("sfx", "suggestions"):
+                res[key] = [x for x in res.get(key, []) if a - 0.5 <= x["time"] < b]
+        done[0] += 1
+        print(f"  구간 기획 {done[0]}/{len(secs)}", flush=True)
+        return res
+
+    done = [0]
+    print(f"  롱폼이라 {len(secs)}개 구간으로 나눠 기획해요 (동시에 진행)", flush=True)
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        whole = ex.submit(pd_plan, project, frame_fn(0.0, project.duration, 40), notes, client=client)
+        parts = list(ex.map(one, secs))
+        base = whole.result()
+    good = [x for x in parts if x]
+    if not good:
+        return base
+    merged = dict(base or {})
+    for key in ("brackets", "punches", "crops", "sfx", "bgm", "suggestions"):
+        merged[key] = sorted((x for part in good for x in part.get(key, [])),
+                             key=lambda x: x.get("start", x.get("time", 0)))
+    # 전체를 본 기획의 재후킹·콜드오픈 제안도 살린다
+    merged["suggestions"] += [x for x in (base or {}).get("suggestions", []) if "재후킹" not in x.get("kind", "")]
+    if not merged.get("laugh_fill"):
+        merged["laugh_fill"] = next((x.get("laugh_fill") for x in reversed(good) if x.get("laugh_fill")), None)
+    merged.setdefault("structure", {"first_action": None, "reason_to_watch_time": None, "reason_to_watch": "",
+                                    "attempts": [], "punch": None, "twist": False, "single_twist": False})
+    merged.setdefault("youtube", {"title": "", "hashtags": [], "ending_comment": "", "description": ""})
+    return merged

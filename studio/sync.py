@@ -110,6 +110,49 @@ class Timeline:
                     best = cand
         return best
 
+    def fix_words(self, words) -> int:
+        """비정상적으로 길게 잡힌 단어(앞 무음까지 먹은 단어)의 시작을 실제 말소리로 옮긴다.
+
+        음성 인식은 긴 무음 뒤 첫 단어의 시작을 무음 시작에 붙이는 일이 있다
+        (예: '왜 자꾸 져?'가 26초 동안 떠 있음). 고친 단어 수를 돌려준다."""
+        fixed = 0
+        for w in words:
+            n = max(1, len("".join(ch for ch in w.text if ch.isalnum())))
+            limit = 0.45 + 0.3 * n  # 한 글자 0.3초를 넘게 끄는 경우는 드물다
+            if w.end - w.start <= limit:
+                continue
+            new = self.last_onset(w.start, w.end)
+            if new is None or w.end - new > limit * 3:
+                new = w.end - limit  # 소리로 못 찾으면 글자 수에 맞는 길이로
+            if new > w.start + 0.05:
+                w.start = round(new, 3)
+                fixed += 1
+        return fixed
+
+    def last_onset(self, a: float, b: float) -> float | None:
+        """a~b 안에서 말소리가 마지막으로 시작되는 시각 (그 뒤로 끝까지 대부분 소리가 있는 곳)."""
+        off, env = self._env(b - 0.01)
+        if env is None:
+            return None
+        i0 = max(0, int((a - off) * 100))
+        i1 = min(len(env), int((b - off) * 100))
+        if i1 - i0 < 10:
+            return None
+        th = self._threshold(env, (i0 + i1) // 2)
+        if th is None:
+            return None
+        seg = env[i0:i1] > th
+        if not seg.any():
+            return None
+        best = None
+        for k in range(1, len(seg)):
+            if seg[k] and not seg[k - 1] and seg[k:].mean() >= 0.5:
+                best = k
+                break  # 가장 이른 '끝까지 이어지는' 시작
+        if best is None:
+            best = int(np.argmax(seg))
+        return off + (i0 + best) / 100 + 0.02
+
     def refine(self, start: float, end: float) -> tuple[float, float, bool]:
         """(시작, 말 끝, 바뀌었는지)"""
         s2 = self.onset(start)
