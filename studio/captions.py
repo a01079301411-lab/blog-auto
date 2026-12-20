@@ -260,8 +260,11 @@ def phrases_to_pieces(utterances: list[Utterance], words: list[Word], fmt: str, 
 
 
 def build_cues(utterances: list[Utterance], words: list[Word], *, fmt: str, width: int,
-               duration: float, cuts: list[float]) -> tuple[list[Cue], list[tuple[float, str]]]:
-    """말자막을 만든다. (자막 목록, 강조 후보 [(시각, 내용)])"""
+               duration: float, cuts: list[float], timeline=None,
+               stats: dict | None = None) -> tuple[list[Cue], list[tuple[float, str]]]:
+    """말자막을 만든다. (자막 목록, 강조 후보 [(시각, 내용)])
+
+    timeline(sync.Timeline)이 있으면 자막 시작·말 끝을 실제 말소리에 맞춘다."""
     sc = rules()["speech_caption"]
     em = rules()["emphasis"]
     pieces = phrases_to_pieces(utterances, words, fmt, width, cuts)
@@ -279,6 +282,15 @@ def build_cues(utterances: list[Utterance], words: list[Word], *, fmt: str, widt
         if droppable(text):
             continue
         start, speech_end = p["tokens"][0][1], p["tokens"][-1][2]
+        if timeline is not None:
+            s2, e2, moved = timeline.refine(start, speech_end)
+            if stats is not None:
+                stats["total"] = stats.get("total", 0) + 1
+                if moved:
+                    shift = max(abs(s2 - start), abs(e2 - speech_end))
+                    stats["fixed"] = stats.get("fixed", 0) + (shift >= 0.08)
+                    stats["max_shift"] = max(stats.get("max_shift", 0.0), round(abs(s2 - start), 2))
+            start, speech_end = s2, e2
         loud = p["db"] - avg.get(p["speaker"], p["db"]) >= em["loudness_over_speaker_db"]
         emphasis = bool(p["shout"] and loud)
         if p["shout"] != loud:

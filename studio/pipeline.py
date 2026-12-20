@@ -14,7 +14,7 @@ import shutil
 import time
 
 from shortform import progress
-from . import ai, analyze, audio, captions, edits, graphics, plan, premiere, validate
+from . import ai, analyze, audio, captions, edits, graphics, plan, premiere, sync, validate
 from .config import parse_cast, rules
 from .model import Crop, Cue, Marker, Project, Sfx, Word
 
@@ -26,7 +26,7 @@ GUIDE = """프리미어 프로에서 여는 방법
 트랙
   V1 원본 영상 (크롭 구간은 잘려 있고 효과 컨트롤 > 모션에 비율·위치가 들어가 있어요)
   V2 괄호 자막 · V3 말자막 · V4 말자막 위 줄 · V5 펀치 자막 · V6 상단 제목 박스
-  A1·A2 원본 소리 · A3·A4 배경음악 (볼륨 키프레임으로 대사 때 자동으로 작아짐) · A6 효과음
+  A1·A2 원본 소리 · A3·A4 배경음악 (상황에 맞는 구간에만, 구간마다 다른 곡 · 대사 때 자동으로 작아짐) · A6 효과음
 
 타임라인 마커(위쪽 눈금의 표시)를 차례로 눌러 보세요.
   크롭: 그 구간의 '위치·비율' 값 — 프리미어가 위치를 못 읽어 오면 이 값을 모션에 그대로 넣기
@@ -53,7 +53,7 @@ def _hms(t: float) -> str:
 # ------------------------------------------------------------ 만들기
 
 def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str = "",
-         model: str = "large-v3", use_ai: bool = True, sfx: bool = True, bgm: bool = True,
+         model: str = "large-v3-turbo", use_ai: bool = True, sfx: bool = True, bgm: bool = True,
          preview: bool = True, output: str = "", client=None) -> str:
     began = time.time()
     use_ai = use_ai and (client is not None or ai.available())
@@ -78,28 +78,22 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
                 cast=parse_cast(cast), context=context, name=name)
     _say(f"[1/7] 원본 {len(sources)}개 · {'쇼츠' if fmt == 'short' else '롱폼'} {W}×{H} · {t:.1f}초")
 
-    # 화면 분석
-    progress.set_range(0.05, 0.2)
-    _say("[2/7] 화면 분석 (컷 전환·정지 화면·얼굴)")
-    scans = []
-    for i, s in enumerate(sources):
-        progress.sub(i, len(sources))
-        sc = analyze.scan(s)
-        scans.append(sc)
-        s.base_scale = analyze.fill_scale(s, W, H)
-        if (s.width > s.height) != (W > H):
-            s.base_cx = analyze.dominant_face_x(sc)  # 세로로 자를 때 사람이 가운데 오게
-    cuts = sorted({round(c + s.start, 3) for s, sc in zip(sources, scans) for c in sc["cuts"]}
-                  | {round(s.start, 3) for s in sources[1:]})
-    p.cuts = [c for c in cuts if 0.2 < c < p.duration - 0.2]
+    # 화면 분석은 음성 인식과 동시에 돌린다 (둘 다 오래 걸려서, 따로 하면 시간이 두 배)
+    from concurrent.futures import ThreadPoolExecutor
+    timings: dict[str, float] = {}
+    t0 = time.time()
+    _say("[2/7] 화면 분석 (컷 전환·정지 화면·얼굴) — 음성 인식과 동시에 진행")
+    pool = ThreadPoolExecutor(max_workers=1)
+    scan_job = pool.submit(lambda: [analyze.scan(s) for s in sources])
 
     # 음성 인식
-    progress.set_range(0.2, 0.55)
+    progress.set_range(0.05, 0.55)
     _say(f"[3/7] 음성 인식 ({model})")
     from shortform.transcribe import transcribe
     words: list[Word] = []
     sentences = []
     silences = []
+    timeline = sync.Timeline()
     for i, s in enumerate(sources):
         progress.sub(i, len(sources))
         if not s.channels:
@@ -108,16 +102,31 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
         ws = [Word(w.start + s.start, w.end + s.start, w.text) for w in tr.words if w.text.strip()]
         mono = analyze.audio_mono(s.path)
         analyze.word_loudness(ws, mono, s.start)
+        timeline.add(s.start, mono)
         words += ws
         for se in tr.sentences:
             se.start += s.start
             se.end += s.start
         sentences += tr.sentences
         silences += analyze.silences(mono, s.start, rules()["retention"]["silence_max"])
+        del mono
+    timings["음성 인식"] = time.time() - t0
+    t1 = time.time()
+    scans = scan_job.result()
+    pool.shutdown()
+    timings["화면 분석 (음성 인식 뒤 추가로 기다린 시간)"] = time.time() - t1
+    for s, sc in zip(sources, scans):
+        s.base_scale = analyze.fill_scale(s, W, H)
+        if (s.width > s.height) != (W > H):
+            s.base_cx = analyze.dominant_face_x(sc)  # 세로로 자를 때 사람이 가운데 오게
+    cuts = sorted({round(c + s.start, 3) for s, sc in zip(sources, scans) for c in sc["cuts"]}
+                  | {round(s.start, 3) for s in sources[1:]})
+    p.cuts = [c for c in cuts if 0.2 < c < p.duration - 0.2]
 
     # 1단계 말자막
     progress.set_range(0.55, 0.65)
     _say("[4/7] 말자막 (가이드 1단계)")
+    t0 = time.time()
     utterances = None
     if use_ai and words:
         utterances = plan.edit_transcript(words, sentences, cast=p.cast, context=context, fmt=fmt, client=client)
@@ -128,7 +137,11 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
             u.creator = p.creator_of(u.speaker)
         else:
             p.cast.append({"name": u.speaker, "creator": u.creator, "role": "크리에이터" if u.creator else "그 외"})
-    cues, candidates = captions.build_cues(utterances, words, fmt=fmt, width=W, duration=p.duration, cuts=p.cuts)
+    sync_stats: dict = {}
+    cues, candidates = captions.build_cues(utterances, words, fmt=fmt, width=W, duration=p.duration, cuts=p.cuts,
+                                           timeline=timeline, stats=sync_stats)
+    p.meta["sync"] = sync_stats
+    timings["말자막 (AI 다듬기 포함)"] = time.time() - t0
     p.cues = cues
     for t0, text in candidates:
         p.markers.append(Marker(t0, "강조 후보", f"소리 지름·화냄이면 빨간 큰 자막으로: '{text}' (자막편집.txt에서 '말!'로)"))
@@ -143,12 +156,14 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     # 2~4단계: PD 기획
     progress.set_range(0.65, 0.8)
     _say("[5/7] PD 기획 (제목 박스·괄호/펀치 자막·크롭·효과음·구조 점검)")
+    t0 = time.time()
     pd = None
     if use_ai:
         frames = _frames(p)
         notes = _notes(p, silences, statics, words)
         pd = plan.pd_plan(p, frames, notes, client=client)
     p.meta["ai_used"] = bool(use_ai and pd)
+    timings["PD 기획 (AI)"] = time.time() - t0
     shaky = _apply_plan(p, pd, scans)
     for a, b in silences:
         p.markers.append(Marker(a, "제안: 무음", f"{b - a:.1f}초 무음 — 컷하거나 ▶▶ 압축 + 괄호 자막"))
@@ -159,6 +174,7 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     # 효과음·배경음악
     progress.set_range(0.8, 0.88)
     _say("[6/7] 효과음·배경음악")
+    t0 = time.time()
     peaks = {}
     if sfx:
         for i, s in enumerate(p.sfx):
@@ -170,12 +186,16 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     else:
         p.sfx = []
     if bgm:
-        path, note = audio.prepare_bgm(os.path.join(pkg, "배경음악", "배경음악.wav"), p.duration, name)
-        p.bgm = os.path.join("배경음악", "배경음악.wav")
-        p.meta["bgm_note"] = note
-        p.bgm_keys = audio.duck_keys([(c.start, c.speech_end or c.end) for c in p.cues if c.kind == "speech"],
-                                     p.duration)
+        speech = [(c.start, c.speech_end or c.end) for c in p.cues if c.kind == "speech"]
+        segs = audio.plan_segments(fmt, p.duration, (pd or {}).get("bgm", []), speech)
+        p.meta["bgm_note"] = audio.prepare_segments(pkg, segs, name, speech, p.duration)
+        p.bgm_segments = segs
+        for sg in segs:
+            p.markers.append(Marker(sg["start"], f"배경음악 {sg['mood']}",
+                                    f"{sg['end'] - sg['start']:.0f}초 · {sg['name']} · {sg.get('reason', '')}"))
 
+    timings["효과음·배경음악"] = time.time() - t0
+    p.meta["timings"] = timings
     analysis = {"silences": silences, "statics": statics, "shaky": shaky, "peaks": peaks}
     with open(os.path.join(work, "분석.json"), "w", encoding="utf-8") as f:
         json.dump(analysis, f, ensure_ascii=False, indent=1)
@@ -327,10 +347,13 @@ def finish(p: Project, pkg: str, *, preview: bool, notes: list[str] | None = Non
     # 자막 그림
     img_dir = os.path.join(pkg, "자막")
     shutil.rmtree(img_dir, ignore_errors=True)
+    t_png = time.time()
     names = {"speech": "말", "bracket": "괄호", "sub": "보조", "punch": "펀치", "laugh": "ㅋㅋ", "title": "제목"}
     for i, c in enumerate(sorted(p.cues, key=lambda c: c.start), 1):
         c.image = os.path.join("자막", f"{i:04}_{names.get(c.kind, c.kind)}.png")
         graphics.render(c, p.width, p.height, p.fmt, os.path.join(pkg, c.image))
+
+    p.meta.setdefault("timings", {})["자막 그림"] = time.time() - t_png
 
     # 구조 경고 마커
     p.checks = validate.run(p, silences=analysis.get("silences", []), statics=analysis.get("statics", []),
@@ -351,6 +374,9 @@ def finish(p: Project, pkg: str, *, preview: bool, notes: list[str] | None = Non
         all_notes.append("Claude API 키가 없어 AI 기능(화자 구분·제목 박스·크롭·효과음 기획)을 쓰지 않았어요.")
     if p.meta.get("bgm_note"):
         all_notes.append(f"배경음악: {p.meta['bgm_note']}")
+    tm = p.meta.get("timings") or {}
+    if tm:
+        all_notes.append("걸린 시간: " + " · ".join(f"{k} {v / 60:.1f}분" for k, v in tm.items()))
     if p.structure.get("hook_type"):
         all_notes.append(f"후킹 유형: {p.structure['hook_type']} — {p.structure.get('hook_note', '')}")
     report = edits.write_report(p, os.path.join(pkg, "검수표.txt"), all_notes)
@@ -360,9 +386,11 @@ def finish(p: Project, pkg: str, *, preview: bool, notes: list[str] | None = Non
     _say(report)
     if preview:
         from . import preview as pv
-        _say("  미리보기 영상 만드는 중...")
+        _say("  미리보기 영상 만드는 중..." + (" (긴 영상은 720p로 빠르게)" if p.duration > 600 else ""))
         try:
+            t_pv = time.time()
             pv.render(p, pkg, os.path.join(pkg, f"{p.name}_미리보기.mp4"))
+            _say(f"  미리보기 {(time.time() - t_pv) / 60:.1f}분")
         except Exception as e:  # 미리보기가 실패해도 프리미어 패키지는 쓸 수 있다
             _say(f"  (미리보기 영상을 만들지 못했어요: {str(e)[-300:]})")
 
@@ -387,9 +415,9 @@ def rebuild(pkg: str, *, preview: bool = True) -> str:
                 c.text = captions.clean_text(c.text)
     p.cues = cues
     notes = [f"읽지 못한 줄 {len(bad)}개 (형식 확인): " + " / ".join(bad[:3])] if bad else []
-    if p.bgm:
-        p.bgm_keys = audio.duck_keys([(c.start, c.speech_end or c.end) for c in p.cues if c.kind == "speech"],
-                                     p.duration)
+    if p.bgm_segments:  # 자막을 고쳤으면 대사 구간이 바뀌므로 배경음악 볼륨도 다시
+        audio.rekey_segments(p.bgm_segments, [(c.start, c.speech_end or c.end) for c in p.cues
+                                              if c.kind == "speech"], p.duration)
     _say(f"자막 {len(cues)}개로 다시 만들어요.")
     finish(p, pkg, preview=preview, notes=notes)
     _say(f"\n완료 (다시 만들기): {pkg}")

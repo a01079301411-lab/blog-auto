@@ -239,18 +239,17 @@ def write(project: Project, pkg: str, out_path: str) -> str:
             _clip(tl, atracks[ch], os.path.basename(src.path), src.start, src.start + src.duration, 0.0,
                   path=src.path, file_frames=tl.f(src.duration), width=src.width, height=src.height,
                   channels=src.channels, audio_index=ch)
-    if project.bgm:
-        bgm_path = os.path.join(pkg, project.bgm)
-        from shortform import media as m
+    from shortform import media as m
+    for sg in project.bgm_segments:  # 상황별 배경음악 구간 (구간마다 다른 곡)
+        bgm_path = os.path.join(pkg, sg["file"])
         blen = m.duration(bgm_path)
-        t = 0.0
-        while t < project.duration - 0.05 and blen > 0.5:
-            e = min(project.duration, t + blen)
-            for ch in (1, 2):
-                clip = _clip(tl, atracks[2 + ch], os.path.basename(bgm_path), t, e, 0.0, path=bgm_path,
-                             file_frames=tl.f(blen), channels=2, audio_index=ch)
-                _levels(clip, tl, project.bgm_keys, t, e)
-            t = e
+        if blen <= 0.3:
+            continue
+        t, e = sg["start"], min(project.duration, sg["end"], sg["start"] + blen)
+        for ch in (1, 2):
+            clip = _clip(tl, atracks[2 + ch], os.path.basename(bgm_path), t, e, 0.0, path=bgm_path,
+                         file_frames=tl.f(blen), channels=2, audio_index=ch)
+            _levels(clip, tl, [tuple(k) for k in sg.get("keys", [])], t, e)
     sfx_track = atracks[rules()["sfx"]["track"]] if rules()["sfx"]["track"] in atracks else atracks[6]
     last_end = -1.0
     for s in sorted(project.sfx, key=lambda s: s.time):

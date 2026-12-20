@@ -14,6 +14,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import os
+import shutil
 import subprocess
 import wave
 
@@ -212,37 +213,143 @@ def peak_dbfs(path: str) -> float:
 
 # ------------------------------------------------------------ 배경음악
 
-def pick_bgm(seed: str) -> str | None:
-    files = [p for p in sorted(glob.glob(os.path.join(BGM_DIR, "**", "*"), recursive=True))
-             if p.lower().endswith(AUDIO_EXT)]
-    if not files:
-        return None
-    h = int(hashlib.md5(seed.encode("utf-8")).hexdigest(), 16)
-    return files[h % len(files)]
+def _bgm_files(mood_ko: str) -> list[str]:
+    """bgm/<분위기>/ 폴더의 곡. 없으면 bgm 폴더 전체."""
+    folder = os.path.join(BGM_DIR, mood_ko)
+    own = [p for p in sorted(glob.glob(os.path.join(folder, "**", "*"), recursive=True)) if p.lower().endswith(AUDIO_EXT)]
+    if own:
+        return own
+    return [p for p in sorted(glob.glob(os.path.join(BGM_DIR, "**", "*"), recursive=True)) if p.lower().endswith(AUDIO_EXT)]
 
 
-def prepare_bgm(out_path: str, seconds: float, seed: str, mood: str = "funny") -> tuple[str, str]:
-    """(패키지 안 배경음악 파일, 출처 설명)"""
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    src = pick_bgm(seed)
-    note = ""
-    if not src:
-        from shortform import music
-        src = os.path.join(os.path.dirname(out_path), "_생성곡.wav")
-        music.make(src, mood, max(30.0, seconds + 2), seed)
-        note = "프로그램이 직접 만든 곡 (저작권 걱정 없음)"
-    else:
-        note = f"bgm 폴더: {os.path.basename(src)} (출처 표기가 필요한 곡이면 설명란에 적기)"
-    lufs = rules()["bgm"]["normalize_lufs"]
-    media.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", src, "-vn",
-               "-af", f"loudnorm=I={lufs}:TP=-1.5:LRA=11", "-ar", str(SR), "-ac", "2",
-               "-c:a", "pcm_s16le", out_path])
-    if src.endswith("_생성곡.wav"):
-        try:
-            os.remove(src)
-        except OSError:
-            pass
-    return out_path, note
+def plan_segments(fmt: str, duration: float, wanted: list[dict], speech: list[tuple[float, float]]) -> list[dict]:
+    """배경음악을 넣을 구간 [{start, end, mood, reason}].
+
+    쇼츠: 전체에 한 곡. 롱폼: 상황에 맞는 구간에만 잠깐씩 (AI 기획 → 규칙으로 다듬기, AI가 없으면 말이 적은 구간)."""
+    b = rules()["bgm"]
+    moods = b["moods"]
+    first_mood = next((w.get("mood") for w in wanted if w.get("mood") in moods), "코믹")
+    if fmt == "short" and b.get("short_full", True):
+        return [{"start": 0.0, "end": round(duration, 3), "mood": first_mood, "reason": "쇼츠 전체"}]
+    lg = b["long"]
+    cands = [dict(w) for w in wanted if w.get("end", 0) > w.get("start", 0)]
+    if not cands:
+        cands = _quiet_spans(duration, speech, lg)
+    out: list[dict] = []
+    used = 0.0
+    for w in sorted(cands, key=lambda w: w["start"]):
+        s = max(0.0, float(w["start"]))
+        e = min(duration, float(w["end"]), s + lg["max_seconds"])
+        if out and s < out[-1]["end"] + lg["min_gap"]:
+            continue
+        e = min(e, s + lg["max_coverage"] * duration - used)  # 전체 비율을 넘지 않게 줄인다
+        if e - s < lg["min_seconds"]:
+            continue
+        mood = w.get("mood") if w.get("mood") in moods else "신남"
+        out.append({"start": round(s, 3), "end": round(e, 3), "mood": mood, "reason": w.get("reason", "")})
+        used += e - s
+    return out
+
+
+def _quiet_spans(duration: float, speech: list[tuple[float, float]], lg: dict) -> list[dict]:
+    """AI 없이: 말이 적은 구간(이동·준비·몽타주 같은 곳)을 찾는다."""
+    step, win = 2.0, 20.0
+    talk = np.zeros(int(duration / step) + 1)
+    for s, e in speech:
+        for k in range(int(s / step), min(len(talk), int(e / step) + 1)):
+            talk[k] += 1
+    out, t = [], 0.0
+    moods = ["신남", "코믹", "잔잔", "긴장"]
+    while t + lg["min_seconds"] <= duration:
+        k0, k1 = int(t / step), int(min(duration, t + win) / step)
+        density = float((talk[k0:k1] > 0).mean()) if k1 > k0 else 1.0
+        if density < 0.4:
+            out.append({"start": t, "end": min(duration, t + win), "mood": moods[len(out) % len(moods)],
+                        "reason": "말이 적은 구간"})
+            t += win + lg["min_gap"]
+        else:
+            t += step
+    return out
+
+
+def segment_keys(start: float, end: float, speech: list[tuple[float, float]], duration: float) -> list[tuple[float, float]]:
+    """한 구간의 볼륨 키프레임: 서서히 들어오고(페이드 인), 대사 때 작아지고, 서서히 빠진다."""
+    lg = rules()["bgm"]["long"]
+    fi = 0.05 if start <= 0.01 else min(lg["fade_in"], (end - start) / 3)  # 영상 시작부터면 바로
+    fo = 0.5 if end >= duration - 0.01 else min(lg["fade_out"], (end - start) / 3)
+    glob_keys = duck_keys(speech, duration)
+
+    def g(t):
+        return float(np.interp(t, [k[0] for k in glob_keys], [k[1] for k in glob_keys]))
+
+    keys = [(start, -40.0), (start + fi, g(start + fi))]
+    keys += [(t, v) for t, v in glob_keys if start + fi < t < end - fo]
+    keys += [(end - fo, g(end - fo)), (end, -40.0)]
+    return [(round(t, 3), round(v, 2)) for t, v in keys]
+
+
+def prepare_segments(pkg: str, segs: list[dict], seed: str, speech: list[tuple[float, float]],
+                     duration: float) -> str:
+    """구간마다 곡 파일을 만든다. 바로 앞 구간과 같은 곡은 쓰지 않는다. (출처 설명)"""
+    from shortform import music
+    b = rules()["bgm"]
+    out_dir = os.path.join(pkg, "배경음악")
+    shutil.rmtree(out_dir, ignore_errors=True)
+    os.makedirs(out_dir, exist_ok=True)
+    lufs = b["normalize_lufs"]
+    uses: dict[str, int] = {}
+    pos: dict[str, float] = {}
+    prev = ""
+    own_used, made = False, 0
+    for i, sg in enumerate(segs, 1):
+        length = sg["end"] - sg["start"]
+        files = _bgm_files(sg["mood"])
+        dest = os.path.join(out_dir, f"{i:02}_{sg['mood']}.wav")
+        src, offset = None, 0.0
+        if files:
+            h = int(hashlib.md5(f"{seed}-{sg['mood']}".encode("utf-8")).hexdigest(), 16)
+            order = [files[(h + k) % len(files)] for k in range(len(files))]
+            pick = next((f for f in order if f != prev and uses.get(f, 0) < b["long"]["max_same_song"]), None)
+            pick = pick or next((f for f in order if f != prev), order[0])
+            total = media.duration(pick) or 0.0
+            offset = pos.get(pick, 0.0)
+            if total and offset + length > total:
+                offset = 0.0  # 곡이 끝나면 처음부터
+            src = pick
+            pos[pick] = offset + length
+            own_used = True
+        else:
+            # 자작곡: 구간마다 분위기에 맞는 새 곡 (같은 곡 반복 없음)
+            src = os.path.join(out_dir, f"_생성_{i:02}.wav")
+            music.make(src, b["moods"].get(sg["mood"], "bright"), max(10.0, length + 2), f"{seed}-{i}-{sg['mood']}")
+            made += 1
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{offset:.3f}", "-t", f"{length + 0.5:.3f}",
+               "-i", src, "-vn", "-af", f"loudnorm=I={lufs}:TP=-1.5:LRA=11", "-ar", str(SR), "-ac", "2",
+               "-c:a", "pcm_s16le", dest]
+        media.run(cmd)
+        if os.path.basename(src).startswith("_생성_"):
+            try:
+                os.remove(src)
+            except OSError:
+                pass
+        uses[src] = uses.get(src, 0) + 1
+        prev = src
+        sg["file"] = os.path.join("배경음악", os.path.basename(dest))
+        sg["name"] = os.path.basename(src) if not os.path.basename(src).startswith("_생성_") else f"자작곡 {i}"
+        sg["keys"] = segment_keys(sg["start"], sg["end"], speech, duration)
+    if not segs:
+        return "넣을 구간 없음"
+    note = f"{len(segs)}구간 · 전체의 {sum(s['end'] - s['start'] for s in segs) / max(duration, 1) * 100:.0f}%"
+    if own_used:
+        note += " · bgm 폴더 곡 (출처 표기가 필요한 곡이면 설명란에 적기)"
+    if made:
+        note += " · 프로그램이 직접 만든 곡 (저작권 걱정 없음)"
+    return note
+
+
+def rekey_segments(segs: list[dict], speech: list[tuple[float, float]], duration: float) -> None:
+    for sg in segs:
+        sg["keys"] = segment_keys(sg["start"], sg["end"], speech, duration)
 
 
 def duck_keys(speech: list[tuple[float, float]], duration: float) -> list[tuple[float, float]]:

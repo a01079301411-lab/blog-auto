@@ -1,7 +1,7 @@
 """AI 담당: ① 말자막 받아쓰기 다듬기·화자 구분 ② PD 기획 (제목 박스, 괄호·펀치 자막, 크롭, 효과음, 구조 점검)."""
 from __future__ import annotations
 
-from . import ai
+from . import ai, sync
 from .ai import B, I, N, S, arr, nullable, obj
 from .config import rules
 from .model import Phrase, Utterance, Word
@@ -64,23 +64,42 @@ def edit_transcript(words: list[Word], sentences: list, *, cast: list[dict], con
     max_chars = rules()["speech_caption"]["short_max_chars" if fmt == "short" else "max_chars"]
     system = CAPTION_SYSTEM.replace("{max_chars}", str(max_chars))
     cast_text = ", ".join(f"{c['name']}({'크리에이터' if c['creator'] else '그 외'})" for c in cast) or "(목록 없음)"
-    out: list[Utterance] = []
     batches = _batches(words, sentences)
-    for bi, (a, b) in enumerate(batches):
+    done = [0]
+
+    def run(ab):
+        a, b = ab
         lines = "\n".join(f"[{i}] {words[i].start:.2f} {words[i].text.strip()}" for i in range(a, b + 1))
         prompt = (f"출연자: {cast_text}\n영상 설명: {context or '(없음)'}\n"
                   f"단어 번호는 {a}~{b}만 쓴다.\n\n{lines}")
-        print(f"  말자막 다듬기 {bi + 1}/{len(batches)}", flush=True)
-        res = ai.ask(system, prompt, CAPTION_SCHEMA, client=client, effort="high")
+        res = ai.ask(system, prompt, CAPTION_SCHEMA, client=client, effort="medium")
+        done[0] += 1
+        print(f"  말자막 다듬기 {done[0]}/{len(batches)}", flush=True)
+        return res
+
+    # 긴 영상은 여러 조각을 동시에 맡긴다 (30분 영상 기준 몇 배 빨라짐)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(4, len(batches))) as ex:
+        results = list(ex.map(run, batches))
+    if not any(results):
+        return None
+
+    out: list[Utterance] = []
+    for (a, b), res in zip(batches, results):
         if not res:
-            return None if not out else out + _plain(words, sentences, a, b)
+            out += _plain(words, sentences, a, b)  # AI가 실패한 조각만 음성 인식 문장 그대로
+            continue
         prev = a - 1
         for u in res.get("utterances", []):
             phrases = []
             for p in u.get("phrases", []):
                 f, l = int(p["first"]), int(p["last"])
-                if f <= prev or l < f or f < a or l > b:
-                    continue  # 겹치거나 범위를 벗어난 번호는 버린다
+                if l < f or f < a or l > b:
+                    continue  # 범위를 벗어난 번호는 버린다
+                # 문구와 그 번호의 실제 단어가 다르면(자막이 밀리는 원인) 가까운 번호로 다시 맞춘다
+                f, l, _ = sync.realign(p["text"], words, f, l, prev + 1, b)
+                if f <= prev or l < f:
+                    continue  # 앞 덩어리와 겹치는 번호는 버린다
                 phrases.append(Phrase(p["text"], f, l, bool(p.get("shout"))))
                 prev = l
             if phrases:
@@ -129,6 +148,9 @@ PD_SYSTEM = """너는 리즈 채주부 PD이자 크리에이터·기획자다. �
 팝업=자막·그래픽 등장 / 충격=놀란 표정·반전 / 전환=장소·주제·시간 변화, 다음 컷 시작 / 코믹=장난치는 행동·표정 / 긴장=의미심장한 순간·째려봄
 / 귀여운=귀여운 행동·애교 / 공격=때리는 순간 / 당황=실수한 표정 / 물음표=이해 안 되는 상황 / 슬픈=실망·눈물. time은 그 순간의 시각.
 
+[배경음악] 쇼츠는 전체에 한 곡(분위기 하나). 롱폼은 처음부터 끝까지 깔지 않는다: 상황에 맞는 구간에만 8~40초씩 잠깐.
+넣을 곳: 콜드오픈·오프닝, 이동·준비·몽타주(말 적은 곳), 대결·도전 시작, 긴장 고조, 반전 직후, 감동·마무리. 빼는 곳: 진지한 대화·설명, 대사가 핵심인 장면.
+분위기: 신남/잔잔/긴장/코믹 중 하나. 바로 앞 구간과 분위기가 같으면 다른 곡이 들어간다. 롱폼 전체의 30~50% 이내.
 [롱폼] 0~15초 콜드오픈(가장 센 장면이나 암시) 제안, 60~90초마다 재후킹(다음 장면 예고 자막이나 새 사건) 제안.
 
 [제목·해시태그] 대상 + 상황 + 궁금증 (+ ㅋㅋㅋ), 쇼츠 28자 이내. 잘 된 단어: 반전, 몰래, 먹이기, 마술, 만 원, 사줌, 용돈.
@@ -150,6 +172,7 @@ PD_SCHEMA = obj({
     "laugh_fill": nullable(obj({"start": N, "end": N})),
     "crops": arr(obj({"start": N, "end": N, "target": S, "box": BOX, "reason": S})),
     "sfx": arr(obj({"time": N, "kind": S, "anchor": S, "reason": S})),
+    "bgm": arr(obj({"start": N, "end": N, "mood": S, "reason": S})),
     "structure": obj({
         "first_action": nullable(N), "reason_to_watch_time": nullable(N), "reason_to_watch": S,
         "attempts": arr(N), "punch": nullable(N), "twist": B, "single_twist": B,

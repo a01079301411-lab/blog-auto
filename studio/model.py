@@ -121,7 +121,9 @@ class Project:
     sfx: list[Sfx] = field(default_factory=list)
     markers: list[Marker] = field(default_factory=list)
     bgm: str = ""
-    bgm_keys: list[tuple[float, float]] = field(default_factory=list)  # (시각, dB)
+    bgm_keys: list[tuple[float, float]] = field(default_factory=list)  # (시각, dB) — 예전 형식(전체 한 곡)
+    # 배경음악 구간 [{start, end, mood, file, name, reason, keys: [(시각, dB)]}]
+    bgm_segments: list[dict] = field(default_factory=list)
     cuts: list[float] = field(default_factory=list)
     structure: dict = field(default_factory=dict)
     meta: dict = field(default_factory=dict)
@@ -150,6 +152,9 @@ class Project:
         d["sfx"] = build(Sfx, d.get("sfx", []))
         d["markers"] = build(Marker, d.get("markers", []))
         d["bgm_keys"] = [tuple(k) for k in d.get("bgm_keys", [])]
+        if d.get("bgm") and not d.get("bgm_segments"):  # 예전 패키지(전체 한 곡)
+            d["bgm_segments"] = [{"start": 0.0, "end": d["duration"], "mood": "", "file": d["bgm"],
+                                  "name": os.path.basename(d["bgm"]), "reason": "", "keys": d["bgm_keys"]}]
         names = {f.name for f in fields(cls)}
         return cls(**{k: v for k, v in d.items() if k in names})
 

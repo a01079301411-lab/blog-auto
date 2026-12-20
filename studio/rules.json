@@ -166,7 +166,23 @@
     "fade": 0.25,
     "merge_gap": 0.8,
     "target_lufs": -14.0,
-    "_설명": "배경음악을 -14 LUFS로 맞춘 뒤 대사 구간은 -18dB(덕킹), 대사 없는 구간은 -10dB(약 -24 LUFS 근처)"
+    "_설명": "배경음악을 -14 LUFS로 맞춘 뒤 대사 구간은 -18dB(덕킹), 대사 없는 구간은 -10dB. 롱폼은 처음부터 끝까지 깔지 않고 상황에 맞는 구간에만 잠깐씩, 분위기가 바뀌면 다른 곡. 쇼츠는 전체에 한 곡.",
+    "moods": {
+      "신남": "bright",
+      "잔잔": "calm",
+      "긴장": "tension",
+      "코믹": "funny"
+    },
+    "long": {
+      "min_seconds": 8,
+      "max_seconds": 40,
+      "min_gap": 6,
+      "max_coverage": 0.5,
+      "fade_in": 1.0,
+      "fade_out": 1.5,
+      "max_same_song": 2
+    },
+    "short_full": true
   },
   "structure_short": {
     "first_action_max": 1.0,

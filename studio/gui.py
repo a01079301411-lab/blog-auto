@@ -19,7 +19,8 @@ from .config import ROOT, save_settings, settings
 
 BG, PANEL, FG, SUB, ACCENT = "#16181d", "#1f232b", "#f2f4f8", "#9aa3b2", "#ff5a36"
 FORMATS = [("자동 (세로·90초 이하면 쇼츠)", "auto"), ("쇼츠 (세로 1080×1920)", "short"), ("롱폼 (가로 1920×1080)", "long")]
-MODELS = [("정확 (large-v3, 느림)", "large-v3"), ("보통 (medium)", "medium"), ("빠름 (small)", "small")]
+MODELS = [("추천: 정확+빠름 (turbo)", "large-v3-turbo"), ("가장 정확 (large-v3, 느림)", "large-v3"),
+          ("보통 (medium)", "medium"), ("빠름 (small)", "small")]
 
 
 def _open(path: str) -> None:

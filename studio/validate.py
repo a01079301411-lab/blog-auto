@@ -44,6 +44,11 @@ def captions(p: Project) -> list[dict]:
     early = [c for c in speech if c.speech_end and c.start > c.speech_end]
     out.append(_item(g, "말보다 먼저 뜬 자막 없음 (첫소리와 동시)", not early,
                      "단어 시작 시각 그대로 사용 (앞쪽 허용 0ms)", [c.start for c in early]))
+    sy = p.meta.get("sync")
+    if sy:
+        out.append(_item(g, "자막 싱크: 실제 말소리 시작·끝에 맞춤", True,
+                         f"자막 {sy.get('total', 0)}개 중 {sy.get('fixed', 0)}개를 말소리에 맞춰 옮김"
+                         f" (최대 {sy.get('max_shift', 0):.2f}초)"))
     out.append(_item(g, "효과(페이드 등) 없음", True, "자막 그림에 효과를 넣지 않음"))
     gaps = []
     for a, b in zip(speech, speech[1:]):
@@ -183,6 +188,30 @@ def sfx(p: Project, peaks: dict) -> list[dict]:
     return out
 
 
+def bgm(p: Project) -> list[dict]:
+    g = "배경음악"
+    segs = sorted(p.bgm_segments, key=lambda s: s["start"])
+    if not segs:
+        return [_item(g, "배경음악", None, "넣지 않음 (끔 또는 넣을 구간 없음)")]
+    out = []
+    cover = sum(s["end"] - s["start"] for s in segs) / max(p.duration, 1)
+    if p.fmt == "short":
+        out.append(_item(g, "쇼츠: 전체에 한 곡", True, f"{segs[0].get('name', '')}"))
+    else:
+        lg = rules()["bgm"]["long"]
+        out.append(_item(g, "롱폼: 처음부터 끝까지 깔지 않음 (상황별로 잠깐씩)", cover <= lg["max_coverage"] + 0.05,
+                         f"{len(segs)}구간 · 전체의 {cover * 100:.0f}%"))
+        same = [b["start"] for a, b in zip(segs, segs[1:]) if a.get("name") == b.get("name")]
+        out.append(_item(g, "이어지는 구간에 같은 곡 반복 없음", not same, "", same))
+        bad = [s["start"] for s in segs if not (lg["min_seconds"] - 0.5 <= s["end"] - s["start"] <= lg["max_seconds"] + 0.5)]
+        out.append(_item(g, f"구간 길이 {lg['min_seconds']}~{lg['max_seconds']}초", not bad, "", bad))
+    out.append(_item(g, "대사 때 자동으로 작아짐 (-18dB) · 서서히 들어오고 빠짐", all(s.get("keys") for s in segs)))
+    out.append(_item(g, "분위기가 장면과 맞음", None,
+                     " / ".join(f"{_hms(s['start'])} {s.get('mood', '')}" for s in segs[:8]) + " — 들어 보고 확인",
+                     [s["start"] for s in segs]))
+    return out
+
+
 def structure(p: Project) -> list[dict]:
     if p.fmt != "short":
         return long_structure(p)
@@ -272,5 +301,5 @@ def metadata(p: Project) -> list[dict]:
 
 
 def run(p: Project, *, silences=(), statics=(), shaky=None, peaks=None) -> list[dict]:
-    return (captions(p) + decoration(p) + crops(p, shaky or {}) + sfx(p, peaks or {}) + structure(p)
+    return (captions(p) + decoration(p) + crops(p, shaky or {}) + sfx(p, peaks or {}) + bgm(p) + structure(p)
             + retention(p, list(silences), list(statics)) + metadata(p))

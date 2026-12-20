@@ -42,7 +42,7 @@ DEFAULTS = {
     "format": "auto",
     "cast": "아빠=크리에이터, 첫째=크리에이터, 둘째=크리에이터, 셋째=크리에이터, 아내=크리에이터",
     "context": "",
-    "model": "large-v3",
+    "model": "large-v3-turbo",
     "preview": "yes",
     "sfx": "yes",
     "bgm": "yes",
