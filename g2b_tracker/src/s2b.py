@@ -83,6 +83,8 @@ def search(keyword, start, end, session=None):
         if len(rows) < 10:
             break
         page += 1
+        import time
+        time.sleep(2)
     return out
 
 
@@ -95,16 +97,31 @@ def collect(days=3):
         sess.get(URL, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
     except requests.RequestException as e:
         return [], [f"학교장터 연결 실패: {e}"]
+    import time
     found, errors = {}, []
-    for kw in KEYWORDS:
-        try:
-            for row in search(kw, start, end, sess):
-                t = row["제목"]
-                if (MOVE.search(t) or re.search(r"이사|이삿짐", t)) and not NOT_MOVE.search(t):
-                    found[row["번호"]] = row
-        except (requests.RequestException, ValueError) as e:
-            errors.append(f"학교장터 '{kw}': {e}")
-            break
+    for i, kw in enumerate(KEYWORDS):
+        if i:
+            time.sleep(3)  # 너무 빨리 연달아 물으면 학교장터가 잠깐 막는다
+        last = None
+        for wait in (0, 20, 60):  # 막히면 쉬었다가 새로 접속해서 다시
+            if wait:
+                time.sleep(wait)
+                sess = requests.Session()
+                try:
+                    sess.get(URL, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+                except requests.RequestException:
+                    pass
+            try:
+                for row in search(kw, start, end, sess):
+                    t = row["제목"]
+                    if (MOVE.search(t) or re.search(r"이사|이삿짐", t)) and not NOT_MOVE.search(t):
+                        found[row["번호"]] = row
+                last = None
+                break
+            except (requests.RequestException, ValueError) as e:
+                last = e
+        if last:  # 세 번 다 막혀도 다음 검색어는 계속
+            errors.append(f"학교장터 '{kw}': {last} (내일 자동으로 다시 시도)")
     today = end.strftime("%Y-%m-%d %H:%M")
     rows = [r for r in found.values() if not r["마감일"] or r["마감일"] >= today[:len(r["마감일"])]]
     for r in rows:
