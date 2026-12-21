@@ -133,7 +133,8 @@ def normalize(item):
     # 지역·키워드 판정은 모든 글자를 합쳐서 (필드 이름이 바뀌어도 놓치지 않게)
     rec["_license_ok"] = bool(item.get("_license_ok"))
     rec["_eligible_rgn"] = item.get("_eligible_rgn", "")
-    rec["참가가능지역"] = item.get("_rgn_names", "")
+    rec["참가가능지역"] = item.get("_rgn_names", "") + (" (대구 한정)" if item.get("_daegu_only") else "")
+    rec["_daegu_only"] = bool(item.get("_daegu_only"))
     rec["_all"] = " ".join(str(v) for k, v in item.items() if not str(k).startswith("_") and isinstance(v, (str, int)))
     rec["_key"] = item.get("_src", "") + ":" + (rec["번호"] or hashlib.md5((title + org).encode()).hexdigest()[:12])
     return rec
@@ -223,6 +224,9 @@ def grade(s):
 
 def next_action(rec):
     """점수 이유를 보고 오늘 할 일을 한 줄로."""
+    if rec.get("_daegu_only"):
+        return ("대구 한정 공고라 우리(칠곡 본점)는 투찰 불가 → 마감 전 담당자에게 전화: "
+                "'여성·장애인기업 수의계약이나 지역 제한 없는 견적으로 가능한지', 안 되면 소개서만 보내 다음 건 명단에")
     if rec.get("_license_ok"):
         return "7605 업종 참가 가능 → 공고문·과업지시서 확인 → 마감 전 투찰·견적 제출 (필요하면 현장설명·실사 신청)"
     src = rec["출처"]

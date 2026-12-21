@@ -94,7 +94,7 @@ def filter_license(items, days, rules):
     # ② 사전규격·발주계획: 업종 정보가 없으니 대구·경북 이사·이전 건만
     early = [it for it in items if it.get("_src") in ("pre", "plan") and _local_move(it, rules)]
     # 참가가능지역: 기관 위치가 아니라 '우리(경북 칠곡)가 참가할 수 있는지'로 판단
-    ok, out_of_area = [], 0
+    ok, out_of_area, daegu_n = [], 0, 0
     for it in keep:
         no = str(it.get("bidNtceNo", "")).strip()
         od = str(it.get("bidNtceOrd") or "000").zfill(3)
@@ -113,7 +113,12 @@ def filter_license(items, days, rules):
         can_bid = (not rg) or any(k in names for k in ("경상북도", "경북", "칠곡"))  # 본사 칠곡(경북)
         # 참가 가능: 지역 제한이 없거나(전국 공고) 참가지역에 경북(본사 칠곡)이 들어 있어야 함
         # SCOPE=대경 이면 여기에 더해 일하는 곳이 대구·경북인 것만
-        if not can_bid or (config.SCOPE == "대경" and not (home or local_rg)):
+        daegu_only = bool(rg) and all("대구" in n for n in rg)
+        if not can_bid and daegu_only:
+            # 대구 한정 입찰은 우리(칠곡 본점)가 투찰은 못 하지만, 수의계약·지역제한 없는 견적으로 바뀔 수 있어 띄운다
+            it["_daegu_only"] = True
+            daegu_n += 1
+        elif not can_bid or (config.SCOPE == "대경" and not (home or local_rg)):
             out_of_area += 1
             continue
         it["_eligible_rgn"] = home or ("대구경북(참가지역)" if local_rg else "전국 공고")
@@ -122,7 +127,7 @@ def filter_license(items, days, rules):
     LIC_CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     n7605 = sum(1 for it in keep if it.get("_license_ok"))
     note = (f"업종 필터({name}/{code}): 전국 입찰공고 {len(bids)}건 중 7605 업종 {n7605}건 + 대구·경북 이사·이전 공고 "
-            f"{len(keep) - n7605}건 → 경북 업체(우리) 참가 가능 {len(ok)}건 (참가지역이 다른 시·도로 묶여 참가 불가 {out_of_area}건 제외)"
+            f"{len(keep) - n7605}건 → 경북 업체(우리) 참가 가능 {len(ok)}건 (그중 대구 한정 {daegu_n}건은 수의 문의용으로 표시 · 다른 시·도로 묶인 {out_of_area}건 제외)"
             f" / 사전규격·발주계획 대구·경북 이사·이전 {len(early)}건")
     return ok + early, note
 
