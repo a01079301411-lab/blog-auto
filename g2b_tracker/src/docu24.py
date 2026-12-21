@@ -61,6 +61,10 @@ def prepare_attach():
 
 
 def main():
+    # 문서24 이용 조건: '영리 목적의 상업적 광고·홍보'는 보낼 수 없음 → 업체 소개 공문은 보내지 않는다 (2026-12-21 확인)
+    print("문서24는 이용 조건상 '영리 목적의 광고·홍보' 문서를 보낼 수 없어서, 업체 소개 공문 발송을 멈췄어요.")
+    print("업체 소개는 우편 DM(15_알리기_도우미 1단계)과 전화로 진행합니다.")
+    return
     text = BODY.read_text(encoding="utf-8")
     first = text.splitlines()[0]
     title = first.split(":", 1)[1].strip() if first.startswith("제목") else first
