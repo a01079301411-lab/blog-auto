@@ -60,6 +60,13 @@ def _get_zip(quiet=False):
 def main():
     import sys
     quiet = "--quiet" in sys.argv
+    try:  # 업데이트 전에 백업 (실패해도 업데이트는 계속)
+        sys.path.insert(0, str(ROOT / "src"))
+        import backup
+        backup.restore_if_missing()
+        backup.backup()
+    except Exception as e:
+        print(f"백업 건너뜀: {e}")
     print("최신 버전 받는 중...")
     z = _get_zip(quiet)
     if z is None:

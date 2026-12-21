@@ -165,6 +165,12 @@ def run_scan(days):
 
 
 def run_daily():
+    try:  # 자료가 빠졌으면 백업에서 되살리고, 오늘 백업 (프로그램 폴더 밖 '문서\\나라장터_백업'에도)
+        import backup
+        backup.restore_if_missing()
+        backup.backup()
+    except Exception as e:
+        logging.warning("백업 건너뜀: %s", e)
     rules = R.load_rules()
     seen = load_seen()
     first_run = not seen
@@ -358,6 +364,18 @@ def run_selftest():
 
 
 def main():
+    try:  # 키 없는 복사본에서 실행했으면 진짜 폴더에서 대신 실행 (복사본은 절대 쓰지 않음)
+        import backup
+        real = backup.real_root()
+        if real and "--selftest" not in sys.argv:
+            print(f"여기는 키가 없는 복사본이에요 → 진짜 폴더({real})에서 대신 실행합니다.")
+            import subprocess
+            sys.exit(subprocess.call([sys.executable, str(real / "src" / "main.py")] + sys.argv[1:], cwd=str(real)))
+        backup.remember_root()
+    except SystemExit:
+        raise
+    except Exception as e:
+        logging.warning("폴더 확인 건너뜀: %s", e)
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--history", type=int)
