@@ -110,9 +110,22 @@ def remember_root():
     if m and (ROOT / ".env").exists():
         try:
             m.parent.mkdir(parents=True, exist_ok=True)
-            m.write_text(str(ROOT), encoding="utf-8")
+            if not m.exists() or m.read_text(encoding="utf-8").strip() != str(ROOT):
+                m.write_text(str(ROOT), encoding="utf-8")
+                _shortcut()
         except OSError:
             pass
+
+
+def _shortcut():
+    """바탕화면 '나라장터 추적' 바로가기를 진짜 폴더로 맞춘다 (윈도에서만)."""
+    if os.name != "nt":
+        return
+    import subprocess
+    ps = ("$w=New-Object -ComObject WScript.Shell; "
+          "$l=$w.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\나라장터 추적.lnk'); "
+          f"$l.TargetPath='{ROOT}'; $l.Save()")
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=False, capture_output=True)
 
 
 def real_root():
