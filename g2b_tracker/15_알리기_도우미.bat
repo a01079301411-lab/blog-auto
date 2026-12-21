@@ -41,15 +41,7 @@ echo.
 echo.
 pause
 echo [4/4] 문서24 공문 - 관공서 전자문서시스템으로 바로 들어가는 공식 공문 (무료)
-powershell -NoProfile -Command "Get-Content -Encoding UTF8 'docs\문서24\공문_본문.txt' | Set-Clipboard"
-start "" "https://docu.gov.kr/"
-start "" "%~dp0docs\문서24\보낼곳.csv"
-explorer /select,"%~dp0docs\우편DM\우편DM_기관_표준_편지+제안서4쪽.pdf"
-echo   열린 것: 문서24 / 보낼 기관 목록(엑셀) / 붙임 PDF 폴더
-echo   할 일:  1) 문서24 로그인 (사업자 공동인증서 또는 간편인증, 기업회원)
-echo           2) 문서 보내기 → 받는 기관에 목록의 기관명 검색 → 제목·본문 칸에 Ctrl+V
-echo           3) 붙임: 위 PDF + 확인서·허가증 파일 → 보내기
-echo           4) 목록 '보낸날짜' 칸에 날짜 적기. 하루 5~10곳씩, 같은 기관엔 6개월에 한 번만
+python src\docu24.py
 echo.
 echo 끝! 다음 주에 텔레그램으로 "주소록 새로 만듦"이 오면 이 파일을 다시 실행하세요.
 pause
