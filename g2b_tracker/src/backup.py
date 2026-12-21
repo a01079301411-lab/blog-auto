@@ -12,7 +12,7 @@ KEEP = 30
 ITEMS = [".env", "영업DB.xlsx", "data/seen.json", "data/state.json", "data/contacts_v2.json", "data/sent.json",
          "data/my_contacts.csv", "data/dm_sent.csv", "data/dm_exclude.csv", "data/dm_extra.csv",
          "data/docu24_sent.csv", "data/license_cache.json", "data/schools.json", "data/libraries.json",
-         "data/hospitals.json", "첨부"]
+         "data/hospitals.json", "data/관공서 메일 데이터베이스.txt", "첨부"]
 MUST = [".env", "data/seen.json", "data/contacts_v2.json"]
 
 
