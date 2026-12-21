@@ -110,9 +110,11 @@ def remember_root():
     if m and (ROOT / ".env").exists():
         try:
             m.parent.mkdir(parents=True, exist_ok=True)
-            if not m.exists() or m.read_text(encoding="utf-8").strip() != str(ROOT):
+            flag = m.with_name("바로가기_맞춤.txt")
+            if not m.exists() or m.read_text(encoding="utf-8").strip() != str(ROOT) or not flag.exists():
                 m.write_text(str(ROOT), encoding="utf-8")
                 _shortcut()
+                flag.write_text(str(ROOT), encoding="utf-8")
         except OSError:
             pass
 
