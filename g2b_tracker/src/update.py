@@ -32,29 +32,21 @@ def _token():
 
 
 def _get_zip(quiet=False):
-    """토큰(.env GITHUB_TOKEN)이 있으면 그걸로 바로, 없으면 공개 주소로 받는다. 브라우저는 쓰지 않는다."""
+    """깃허브(공개 저장소)에서 바로 받는다. 브라우저는 쓰지 않는다."""
+    reqs = [urllib.request.Request(ZIP_URL, headers={"User-Agent": "g2b-tracker"})]
     tok = _token()
-    if tok:
+    if tok:  # 예전에 넣어 둔 토큰이 있으면 예비로만 사용
+        reqs.append(urllib.request.Request(API_ZIP, headers={"Authorization": f"Bearer {tok}", "User-Agent": "g2b-tracker"}))
+    err = None
+    for req in reqs:
         try:
-            req = urllib.request.Request(API_ZIP, headers={"Authorization": f"Bearer {tok}", "User-Agent": "g2b-tracker"})
             with urllib.request.urlopen(req, timeout=120) as r:
                 return zipfile.ZipFile(io.BytesIO(r.read()))
-        except urllib.error.HTTPError as e:
-            if e.code in (401, 403, 404):
-                print(f"업데이트 토큰이 만료됐거나 권한이 없어요 (HTTP {e.code}). 16_업데이트연결.bat 을 다시 실행하세요.")
-            else:
-                print(f"받지 못했어요: {e}")
-            return None
         except Exception as e:
-            print(f"받지 못했어요 (인터넷 확인): {e}")
-            return None
-    try:
-        with urllib.request.urlopen(ZIP_URL, timeout=60) as r:
-            return zipfile.ZipFile(io.BytesIO(r.read()))
-    except Exception as e:
-        print(f"받지 못했어요: {e}")
-        print("→ 저장소가 비공개라서 그래요. 16_업데이트연결.bat 을 한 번만 실행하면 다음부터는 바로 받아요.")
-        return None
+            err = e
+    print(f"받지 못했어요: {err}")
+    print("→ 인터넷 연결을 확인하세요. 계속 404 가 나오면 깃허브 저장소가 '공개(Public)'인지 확인이 필요해요.")
+    return None
 
 
 def main():
