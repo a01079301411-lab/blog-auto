@@ -166,6 +166,8 @@ def score(rec, rules):
     watch = _hits(title + rec["수요기관"], rules["_watch"])
     excl = _hits(title, rules["제외"])
     direct = _hits(title, rules["직접수요"])
+    if not direct and is_history_hit(rec, rules):  # '집기류 이동'처럼 목록에 없는 표현도 이사로 판정되면 직접수요
+        direct = ["이사·이전"]
     move = _hits(title, rules["이전개청"])
     pre = _hits(title, rules["선행신호"])
 
