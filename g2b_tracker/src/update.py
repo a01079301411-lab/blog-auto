@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -19,7 +20,6 @@ def fp(b):
 
 
 API_ZIP = "https://api.github.com/repos/a01079301411-lab/blog-auto/zipball/claude/magical-darwin-l927px"
-ZIP_NAME = "blog-auto-claude-magical-darwin-l927px"  # 브라우저로 받으면 이 이름(뒤에 (1) 등이 붙을 수 있음)
 
 
 def _token():
@@ -31,59 +31,37 @@ def _token():
     return ""
 
 
-def _downloads():
-    import os
-    home = Path(os.path.expanduser("~"))
-    return [d for d in (home / "Downloads", home / "다운로드", home / "OneDrive" / "Downloads") if d.exists()]
-
-
-def _newest_zip(after=0.0):
-    found = [f for d in _downloads() for f in d.glob(ZIP_NAME + "*.zip") if f.stat().st_mtime > after]
-    return max(found, key=lambda f: f.stat().st_mtime) if found else None
-
-
-def _get_zip():
-    """1) 공개 주소 2) .env 의 GITHUB_TOKEN 3) 브라우저(깃허브 로그인 상태)로 받은 zip 순서로 시도."""
-    import time
-    try:
-        with urllib.request.urlopen(ZIP_URL, timeout=60) as r:
-            return zipfile.ZipFile(io.BytesIO(r.read()))
-    except Exception as e:
-        first = e
+def _get_zip(quiet=False):
+    """토큰(.env GITHUB_TOKEN)이 있으면 그걸로 바로, 없으면 공개 주소로 받는다. 브라우저는 쓰지 않는다."""
     tok = _token()
     if tok:
         try:
             req = urllib.request.Request(API_ZIP, headers={"Authorization": f"Bearer {tok}", "User-Agent": "g2b-tracker"})
-            with urllib.request.urlopen(req, timeout=90) as r:
+            with urllib.request.urlopen(req, timeout=120) as r:
                 return zipfile.ZipFile(io.BytesIO(r.read()))
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403, 404):
+                print(f"업데이트 토큰이 만료됐거나 권한이 없어요 (HTTP {e.code}). 16_업데이트연결.bat 을 다시 실행하세요.")
+            else:
+                print(f"받지 못했어요: {e}")
+            return None
         except Exception as e:
-            print(f"토큰으로도 못 받았어요: {e}")
-    # 저장소가 비공개라 바로 못 받음 → 로그인된 브라우저로 받게 하고 다운로드 폴더를 지켜본다
-    recent = _newest_zip(time.time() - 600)
-    if recent:
-        print(f"방금 받아둔 파일 사용: {recent}")
-        return zipfile.ZipFile(recent)
-    print(f"바로 못 받았어요({first}). 브라우저로 받을게요.")
-    print("→ 깃허브 로그인 화면이 뜨면 로그인만 하세요. 다운로드가 끝나면 자동으로 이어서 진행합니다 (최대 5분 대기).")
-    import webbrowser
-    start = time.time()
-    webbrowser.open(ZIP_URL)
-    while time.time() - start < 300:
-        f = _newest_zip(start - 5)
-        if f:
-            time.sleep(2)  # 다운로드 마무리 대기
-            try:
-                return zipfile.ZipFile(f)
-            except zipfile.BadZipFile:
-                continue
-        time.sleep(3)
-    print("5분 안에 다운로드가 안 보여요. 브라우저에서 받은 뒤 업데이트.bat 을 다시 실행하세요.")
-    return None
+            print(f"받지 못했어요 (인터넷 확인): {e}")
+            return None
+    try:
+        with urllib.request.urlopen(ZIP_URL, timeout=60) as r:
+            return zipfile.ZipFile(io.BytesIO(r.read()))
+    except Exception as e:
+        print(f"받지 못했어요: {e}")
+        print("→ 저장소가 비공개라서 그래요. 16_업데이트연결.bat 을 한 번만 실행하면 다음부터는 바로 받아요.")
+        return None
 
 
 def main():
+    import sys
+    quiet = "--quiet" in sys.argv
     print("최신 버전 받는 중...")
-    z = _get_zip()
+    z = _get_zip(quiet)
     if z is None:
         return
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
@@ -111,8 +89,9 @@ def main():
         changed.append(rel)
     STATE.write_text(json.dumps(new_state, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"업데이트 {len(changed)}개 파일." + (f" 직접 고치신 파일 {len(kept)}개는 그대로 두고 '.새버전'을 옆에 놨어요." if kept else ""))
-    import subprocess, sys
-    subprocess.call([sys.executable, "-m", "pip", "install", "-q", "-r", str(ROOT / "requirements.txt")])
+    if "requirements.txt" in changed or not quiet:  # 부품 목록이 바뀌었을 때만 (자동 실행 땐 조용히)
+        import subprocess
+        subprocess.call([sys.executable, "-m", "pip", "install", "-q", "-r", str(ROOT / "requirements.txt")])
 
 
 if __name__ == "__main__":
