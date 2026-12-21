@@ -18,13 +18,73 @@ def fp(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def main():
-    print("최신 버전 받는 중...")
+API_ZIP = "https://api.github.com/repos/a01079301411-lab/blog-auto/zipball/claude/magical-darwin-l927px"
+ZIP_NAME = "blog-auto-claude-magical-darwin-l927px"  # 브라우저로 받으면 이 이름(뒤에 (1) 등이 붙을 수 있음)
+
+
+def _token():
+    env = ROOT / ".env"
+    if env.exists():
+        for line in env.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.strip().startswith("GITHUB_TOKEN="):
+                return line.split("=", 1)[1].strip().strip('"')
+    return ""
+
+
+def _downloads():
+    import os
+    home = Path(os.path.expanduser("~"))
+    return [d for d in (home / "Downloads", home / "다운로드", home / "OneDrive" / "Downloads") if d.exists()]
+
+
+def _newest_zip(after=0.0):
+    found = [f for d in _downloads() for f in d.glob(ZIP_NAME + "*.zip") if f.stat().st_mtime > after]
+    return max(found, key=lambda f: f.stat().st_mtime) if found else None
+
+
+def _get_zip():
+    """1) 공개 주소 2) .env 의 GITHUB_TOKEN 3) 브라우저(깃허브 로그인 상태)로 받은 zip 순서로 시도."""
+    import time
     try:
         with urllib.request.urlopen(ZIP_URL, timeout=60) as r:
-            z = zipfile.ZipFile(io.BytesIO(r.read()))
+            return zipfile.ZipFile(io.BytesIO(r.read()))
     except Exception as e:
-        print(f"받지 못했어요: {e}")
+        first = e
+    tok = _token()
+    if tok:
+        try:
+            req = urllib.request.Request(API_ZIP, headers={"Authorization": f"Bearer {tok}", "User-Agent": "g2b-tracker"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return zipfile.ZipFile(io.BytesIO(r.read()))
+        except Exception as e:
+            print(f"토큰으로도 못 받았어요: {e}")
+    # 저장소가 비공개라 바로 못 받음 → 로그인된 브라우저로 받게 하고 다운로드 폴더를 지켜본다
+    recent = _newest_zip(time.time() - 600)
+    if recent:
+        print(f"방금 받아둔 파일 사용: {recent}")
+        return zipfile.ZipFile(recent)
+    print(f"바로 못 받았어요({first}). 브라우저로 받을게요.")
+    print("→ 깃허브 로그인 화면이 뜨면 로그인만 하세요. 다운로드가 끝나면 자동으로 이어서 진행합니다 (최대 5분 대기).")
+    import webbrowser
+    start = time.time()
+    webbrowser.open(ZIP_URL)
+    while time.time() - start < 300:
+        f = _newest_zip(start - 5)
+        if f:
+            time.sleep(2)  # 다운로드 마무리 대기
+            try:
+                return zipfile.ZipFile(f)
+            except zipfile.BadZipFile:
+                continue
+        time.sleep(3)
+    print("5분 안에 다운로드가 안 보여요. 브라우저에서 받은 뒤 업데이트.bat 을 다시 실행하세요.")
+    return None
+
+
+def main():
+    print("최신 버전 받는 중...")
+    z = _get_zip()
+    if z is None:
         return
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
     new_state, changed, kept = {}, [], []
