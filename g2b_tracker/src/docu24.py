@@ -16,7 +16,7 @@ BODY = ROOT / "docs" / "문서24" / "공문_본문.txt"
 SENT = DATA / "docu24_sent.csv"
 ATTACH = OUTPUT / "문서24_붙임"
 BROCHURE = ROOT / "docs" / "소개서" / "로젠이사_기관이전_제안서.pdf"
-URL = "https://docu.gov.kr/"
+URL = "https://docu.gdoc.go.kr/"
 PER_DAY = 10
 
 
