@@ -23,13 +23,21 @@ from .model import Cue
 SS = 2  # 2배로 그려서 줄이기 (소수 선 굵기·부드러운 가장자리)
 
 
-@functools.cache
+_LOCAL = __import__("threading").local()  # 글꼴은 스레드마다 따로 (여러 장을 동시에 그릴 때 안전)
+
+
 def _font(size: int, style: str = "speech_caption"):
-    path = font_path(style)
-    try:
-        return ImageFont.truetype(path, size) if path else ImageFont.load_default()
-    except OSError:
-        return ImageFont.load_default()
+    cache = getattr(_LOCAL, "fonts", None)
+    if cache is None:
+        cache = _LOCAL.fonts = {}
+    key = (size, style)
+    if key not in cache:
+        path = font_path(style)
+        try:
+            cache[key] = ImageFont.truetype(path, size) if path else ImageFont.load_default()
+        except OSError:
+            cache[key] = ImageFont.load_default()
+    return cache[key]
 
 
 def _rgb(hex_color: str, alpha: int = 255) -> tuple[int, int, int, int]:
@@ -147,7 +155,7 @@ def render(cue: Cue, W: int, H: int, fmt: str, path: str) -> str:
         y = max(size + stroke, min(H - size // 3 - stroke, y))  # 밑선 기준: 위·아래 잘림 방지
         styled_text(img, cue.text, W / 2, y, size, cue.color, stroke, k=k)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    img.save(path, optimize=True)
+    img.save(path, compress_level=3)  # optimize는 몇 배 느리고 크기 차이는 작다
     return path
 
 

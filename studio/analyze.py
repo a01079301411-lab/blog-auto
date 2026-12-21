@@ -95,11 +95,15 @@ def framing_filter(src: Source, k: float, px: float, py: float, W: int, H: int) 
 
 # ------------------------------------------------------------ 화면 훑기
 
-def _scan_frames(src: Source):
+def _scan_frames(src: Source, a: float = 0.0, b: float | None = None):
+    """a~b초 구간을 초당 SCAN_FPS장으로 읽는다. (시각은 a부터 센다)"""
     dh = max(2, round(src.height * SCAN_W / src.width / 2) * 2)
+    seek = ["-ss", f"{a:.3f}"] if a > 0 else []
+    span = ["-t", f"{b - a:.3f}"] if b is not None else []
     proc = subprocess.Popen(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", src.path,
-         "-vf", f"fps={SCAN_FPS},scale={SCAN_W}:{dh}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", *seek, *span, "-i", src.path,
+         "-vf", f"fps={SCAN_FPS},scale={SCAN_W}:{dh}:flags=fast_bilinear", "-an", "-sn",
+         "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
         stdout=subprocess.PIPE, creationflags=media.NO_WINDOW)
     size = SCAN_W * dh * 3
     i = 0
@@ -108,7 +112,7 @@ def _scan_frames(src: Source):
             buf = proc.stdout.read(size)
             if len(buf) < size:
                 break
-            yield i / SCAN_FPS, np.frombuffer(buf, np.uint8).reshape(dh, SCAN_W, 3)
+            yield a + i / SCAN_FPS, np.frombuffer(buf, np.uint8).reshape(dh, SCAN_W, 3)
             i += 1
     finally:
         proc.stdout.close()
@@ -116,7 +120,39 @@ def _scan_frames(src: Source):
 
 
 def scan(src: Source) -> dict:
-    """컷 전환·움직임·얼굴을 찾는다. 시간은 원본 기준."""
+    """컷 전환·움직임·얼굴을 찾는다. 시간은 원본 기준.
+
+    긴 영상은 몇 조각으로 나눠 동시에 읽는다 (30분 1080p60 기준 몇 배 빨라짐)."""
+    n = 1
+    if src.duration > 120:
+        n = max(1, min(6, (os.cpu_count() or 2) // 2, int(src.duration // 60)))
+    edges = [round(src.duration * k / n * SCAN_FPS) / SCAN_FPS for k in range(n + 1)]
+    if n == 1:
+        parts = [_scan_part(src, 0.0, None)]
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=n) as ex:
+            parts = list(ex.map(lambda k: _scan_part(src, edges[k], edges[k + 1] if k + 1 < n else None), range(n)))
+    times, diffs, corrs, faces = [], [], [], []
+    for pt in parts:
+        for t, d, c, f in zip(*pt):
+            if times and t <= times[-1] + 1e-6:
+                continue  # 조각 경계에서 겹친 장면
+            times.append(t)
+            diffs.append(d)
+            corrs.append(c)
+            faces.append(f)
+    cuts = []
+    for i in range(1, len(times)):
+        around = diffs[max(1, i - 4):i] + diffs[i + 1:i + 5]
+        base = float(np.median(around)) if around else 0.0
+        if corrs[i] < 0.6 or (diffs[i] > 28 and diffs[i] > base * 2.2):
+            if not cuts or times[i] - cuts[-1] > 0.6:
+                cuts.append(times[i] - 0.5 / SCAN_FPS)
+    return {"times": times, "diffs": diffs, "faces": faces, "cuts": cuts}
+
+
+def _scan_part(src: Source, a: float, b: float | None):
     os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
     import cv2
     from shortform import face
@@ -124,7 +160,9 @@ def scan(src: Source) -> dict:
     detector = None
     times, diffs, corrs, faces = [], [], [], []
     prev_g = prev_h = None
-    for i, (t, frame) in enumerate(_scan_frames(src)):
+    # 조각의 첫 장면도 앞 장면과 비교할 수 있게 한 장 앞에서부터 읽는다
+    lead = 1.0 / SCAN_FPS if a > 0 else 0.0
+    for i, (t, frame) in enumerate(_scan_frames(src, a - lead, b)):
         g = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (48, 27)).astype(np.float32)
         hsv = cv2.cvtColor(cv2.resize(frame, (64, 36)), cv2.COLOR_BGR2HSV)
         hist = cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256])
@@ -147,14 +185,9 @@ def scan(src: Source) -> dict:
             except Exception:
                 detector = detector or False
         faces.append(fs)
-    cuts = []
-    for i in range(1, len(times)):
-        around = diffs[max(1, i - 4):i] + diffs[i + 1:i + 5]
-        base = float(np.median(around)) if around else 0.0
-        if corrs[i] < 0.6 or (diffs[i] > 28 and diffs[i] > base * 2.2):
-            if not cuts or times[i] - cuts[-1] > 0.6:
-                cuts.append(times[i] - 0.5 / SCAN_FPS)
-    return {"times": times, "diffs": diffs, "faces": faces, "cuts": cuts}
+    if lead:  # 비교용으로 읽은 앞 장면은 뺀다
+        times, diffs, corrs, faces = times[1:], diffs[1:], corrs[1:], faces[1:]
+    return times, diffs, corrs, faces
 
 
 def dominant_face_x(scan_data: dict) -> float:

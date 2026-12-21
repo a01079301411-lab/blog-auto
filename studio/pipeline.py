@@ -56,6 +56,7 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
          model: str = "large-v3-turbo", use_ai: bool = True, sfx: bool = True, bgm: bool = True,
          preview: bool = True, output: str = "", client=None) -> str:
     began = time.time()
+    ai.ERRORS.clear()
     use_ai = use_ai and (client is not None or ai.available())
     if not use_ai:
         _say("  (Claude API 키가 없어 AI 없이 규칙만으로 만들어요: 화자 구분·제목 박스·크롭·효과음은 빠져요)")
@@ -138,8 +139,9 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
             utterances = [Utterance(u["speaker"], u["creator"], [Phrase(**ph) for ph in u["phrases"]], u.get("label", ""))
                           for u in cached]
         else:
+            n_err = len(ai.ERRORS)
             utterances = plan.edit_transcript(words, sentences, cast=p.cast, context=context, fmt=fmt, client=client)
-            if utterances:
+            if utterances and len(ai.ERRORS) == n_err:  # 일부라도 실패했으면 저장하지 않는다 (다음에 다시 시도)
                 from dataclasses import asdict
                 _save_ai(work, "AI_말자막.json", key, [asdict(u) for u in utterances])
     if utterances is None:
@@ -177,13 +179,18 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
         pd = _load_ai(work, "AI_기획.json", key)
         if pd is not None:
             _say("  지난번 AI 기획 결과를 다시 써요 (AI 비용·시간 절약)")
+        n_err = len(ai.ERRORS)
+        if pd is not None:
+            pass
         elif p.fmt != "short" and p.duration > 300:
             pd = plan.pd_long(p, lambda a, b, n: _frames(p, a, b, n), notes, client=client)
         else:
             pd = plan.pd_plan(p, _frames(p), notes, client=client)
-        if pd:
+        if pd and len(ai.ERRORS) == n_err:
             _save_ai(work, "AI_기획.json", key, pd)
     p.meta["ai_used"] = bool(use_ai and pd)
+    if ai.ERRORS:
+        p.meta["ai_errors"] = list(dict.fromkeys(ai.ERRORS))[:5]
     timings["PD 기획 (AI)"] = time.time() - t0
     shaky = _apply_plan(p, pd, scans)
     for a, b in silences:
@@ -396,7 +403,10 @@ def finish(p: Project, pkg: str, *, preview: bool, notes: list[str] | None = Non
     names = {"speech": "말", "bracket": "괄호", "sub": "보조", "punch": "펀치", "laugh": "ㅋㅋ", "title": "제목"}
     for i, c in enumerate(sorted(p.cues, key=lambda c: c.start), 1):
         c.image = os.path.join("자막", f"{i:04}_{names.get(c.kind, c.kind)}.png")
-        graphics.render(c, p.width, p.height, p.fmt, os.path.join(pkg, c.image))
+    os.makedirs(img_dir, exist_ok=True)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 2))) as ex:  # 여러 장을 동시에
+        list(ex.map(lambda c: graphics.render(c, p.width, p.height, p.fmt, os.path.join(pkg, c.image)), p.cues))
 
     p.meta.setdefault("timings", {})["자막 그림"] = time.time() - t_png
 
@@ -416,7 +426,11 @@ def finish(p: Project, pkg: str, *, preview: bool, notes: list[str] | None = Non
     edits.write_upload(p, os.path.join(pkg, "업로드정보.txt"))
     all_notes = list(notes or [])
     if not p.meta.get("ai_used"):
-        all_notes.append("Claude API 키가 없어 AI 기능(화자 구분·제목 박스·크롭·효과음 기획)을 쓰지 않았어요.")
+        if p.meta.get("ai_errors"):
+            all_notes.append("AI 호출이 실패해서 AI 기능(화자 구분·자막 다듬기·크롭·효과음 기획)이 빠졌어요. 이유: "
+                             + " / ".join(dict.fromkeys(p.meta["ai_errors"]))[:400])
+        else:
+            all_notes.append("Claude API 키가 없어 AI 기능(화자 구분·제목 박스·크롭·효과음 기획)을 쓰지 않았어요.")
     if p.meta.get("bgm_note"):
         all_notes.append(f"배경음악: {p.meta['bgm_note']}")
     tm = p.meta.get("timings") or {}

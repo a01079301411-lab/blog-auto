@@ -291,6 +291,7 @@ def build_cues(utterances: list[Utterance], words: list[Word], *, fmt: str, widt
                     stats["fixed"] = stats.get("fixed", 0) + int(shift >= 0.08)
                     stats["max_shift"] = float(max(stats.get("max_shift", 0.0), round(abs(s2 - start), 2)))
             start, speech_end = s2, e2
+        speech_end = max(speech_end, start + 0.15)  # 말 끝이 시작보다 앞서는 일 방지
         loud = p["db"] - avg.get(p["speaker"], p["db"]) >= em["loudness_over_speaker_db"]
         emphasis = bool(p["shout"] and loud)
         if p["shout"] != loud:
@@ -299,9 +300,36 @@ def build_cues(utterances: list[Utterance], words: list[Word], *, fmt: str, widt
                         creator=p["creator"], emphasis=emphasis, speech_end=round(speech_end, 3)))
 
     cues.sort(key=lambda c: c.start)
+    _merge_flash(cues, sc["short_max_chars" if fmt == "short" else "max_chars"])
     _timing(cues, duration, cuts, sc)
     _stack(cues, sc, cuts)
     return cues, candidates
+
+
+MIN_SHOW = 0.5  # 이보다 짧게 보였다 사라지면 못 읽는다
+
+
+def _merge_flash(cues: list[Cue], max_chars: int) -> None:
+    """다음 자막이 0.5초도 안 돼 나오는 짧은 자막 처리 (깜빡이는 자막 방지).
+
+    같은 사람이면 한 자막으로 합치고('세 명이야? 네 명이야?'), 너무 길어 못 합치면
+    다음 자막을 0.5초 뒤로 민다(그래도 다음 말이 끝나기 전에 나오도록)."""
+    i = 0
+    while i < len(cues) - 1:
+        a, b = cues[i], cues[i + 1]
+        if b.start - a.start >= MIN_SHOW or a.speaker != b.speaker:
+            i += 1
+            continue
+        if len(a.text) + 1 + len(b.text) <= max_chars + 4:
+            a.text = f"{a.text} {b.text}"
+            a.speech_end = max(a.speech_end, b.speech_end)
+            a.emphasis = a.emphasis or b.emphasis
+            del cues[i + 1]
+            continue  # 합친 자막을 다음 것과 다시 본다
+        later = a.start + MIN_SHOW
+        if later < b.speech_end - 0.2:
+            b.start = round(later, 3)
+        i += 1
 
 
 def _timing(cues: list[Cue], duration: float, cuts: list[float], sc: dict) -> None:
@@ -341,7 +369,7 @@ def _stack(cues: list[Cue], sc: dict, cuts: list[float] = ()) -> None:
         if a.speaker != b.speaker and a.line == "single" and (overlap or short_follow):
             a.line, b.line = "lower", "upper"
             # 다음 자막이 나올 때 같이 사라진다 (단, 앞사람 말이 끝난 뒤 컷이 있으면 거기까지)
-            a.end = max(a.speech_end, min(b.end, _next_cut(cuts, a.speech_end)))
+            a.end = max(a.speech_end, a.start + MIN_SHOW, min(b.end, _next_cut(cuts, a.speech_end)))
             i += 2
             continue
         i += 1
@@ -355,6 +383,9 @@ def layout(cues: list[Cue]) -> None:
     for i, c in enumerate(speech):
         for p in speech[max(0, i - 3):i]:
             if p.end > c.start + 0.02 and p.line in ("single", "lower"):
+                if p.speaker == c.speaker:  # 한 사람 말은 두 줄로 쌓지 않는다 → 앞 자막을 끊는다
+                    p.end = max(p.start + 0.1, c.start)
+                    continue
                 p.line, c.line = "lower", "upper"
                 break
     for c in cues:
