@@ -288,8 +288,8 @@ def build_cues(utterances: list[Utterance], words: list[Word], *, fmt: str, widt
                 stats["total"] = stats.get("total", 0) + 1
                 if moved:
                     shift = max(abs(s2 - start), abs(e2 - speech_end))
-                    stats["fixed"] = stats.get("fixed", 0) + (shift >= 0.08)
-                    stats["max_shift"] = max(stats.get("max_shift", 0.0), round(abs(s2 - start), 2))
+                    stats["fixed"] = stats.get("fixed", 0) + int(shift >= 0.08)
+                    stats["max_shift"] = float(max(stats.get("max_shift", 0.0), round(abs(s2 - start), 2)))
             start, speech_end = s2, e2
         loud = p["db"] - avg.get(p["speaker"], p["db"]) >= em["loudness_over_speaker_db"]
         emphasis = bool(p["shout"] and loud)

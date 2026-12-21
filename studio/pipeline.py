@@ -16,7 +16,7 @@ import time
 from shortform import progress
 from . import ai, analyze, audio, captions, edits, graphics, plan, premiere, sync, validate
 from .config import parse_cast, rules
-from .model import Crop, Cue, Marker, Project, Sfx, Word
+from .model import Crop, Cue, Marker, Phrase, Project, Sfx, Utterance, Word, json_default
 
 GUIDE = """프리미어 프로에서 여는 방법
 1. 프리미어 프로 실행 → 새 프로젝트 (또는 쓰던 프로젝트)
@@ -131,7 +131,17 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     t0 = time.time()
     utterances = None
     if use_ai and words:
-        utterances = plan.edit_transcript(words, sentences, cast=p.cast, context=context, fmt=fmt, client=client)
+        key = f"{len(words)}|{p.duration:.1f}|{cast}|{context}"
+        cached = _load_ai(work, "AI_말자막.json", key)
+        if cached is not None:
+            _say("  지난번 AI 말자막 결과를 다시 써요 (AI 비용·시간 절약)")
+            utterances = [Utterance(u["speaker"], u["creator"], [Phrase(**ph) for ph in u["phrases"]], u.get("label", ""))
+                          for u in cached]
+        else:
+            utterances = plan.edit_transcript(words, sentences, cast=p.cast, context=context, fmt=fmt, client=client)
+            if utterances:
+                from dataclasses import asdict
+                _save_ai(work, "AI_말자막.json", key, [asdict(u) for u in utterances])
     if utterances is None:
         utterances = captions.fallback_utterances(words, sentences)
     for u in utterances:  # 출연자 목록이 AI 판단보다 우선. 목록에 없던 사람은 목록에 더한다 (자막편집.txt에서 고침)
@@ -163,10 +173,16 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     pd = None
     if use_ai:
         notes = _notes(p, silences, statics, words)
-        if p.fmt != "short" and p.duration > 300:
+        key = f"{len(p.cues)}|{p.duration:.1f}|{fmt}|{cast}|{context}"
+        pd = _load_ai(work, "AI_기획.json", key)
+        if pd is not None:
+            _say("  지난번 AI 기획 결과를 다시 써요 (AI 비용·시간 절약)")
+        elif p.fmt != "short" and p.duration > 300:
             pd = plan.pd_long(p, lambda a, b, n: _frames(p, a, b, n), notes, client=client)
         else:
             pd = plan.pd_plan(p, _frames(p), notes, client=client)
+        if pd:
+            _save_ai(work, "AI_기획.json", key, pd)
     p.meta["ai_used"] = bool(use_ai and pd)
     timings["PD 기획 (AI)"] = time.time() - t0
     shaky = _apply_plan(p, pd, scans)
@@ -203,13 +219,31 @@ def make(videos: list[str], *, fmt: str = "auto", cast: str = "", context: str =
     p.meta["timings"] = timings
     analysis = {"silences": silences, "statics": statics, "shaky": shaky, "peaks": peaks}
     with open(os.path.join(work, "분석.json"), "w", encoding="utf-8") as f:
-        json.dump(analysis, f, ensure_ascii=False, indent=1)
+        json.dump(analysis, f, ensure_ascii=False, indent=1, default=json_default)
 
     progress.set_range(0.88, 1.0)
     _say("[7/7] 프리미어 패키지·검수표" + (" · 미리보기 영상" if preview else ""))
     finish(p, pkg, preview=preview)
     _say(f"\n완료 ({(time.time() - began) / 60:.1f}분): {pkg}")
     return pkg
+
+
+def _load_ai(work: str, name: str, key: str):
+    """같은 영상·같은 설정으로 다시 만들 때 지난번 AI 결과를 다시 쓴다 (중간에 실패해도 AI를 다시 부르지 않게)."""
+    try:
+        with open(os.path.join(work, name), encoding="utf-8") as f:
+            d = json.load(f)
+        return d["data"] if d.get("key") == key else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _save_ai(work: str, name: str, key: str, data) -> None:
+    try:
+        with open(os.path.join(work, name), "w", encoding="utf-8") as f:
+            json.dump({"key": key, "data": data}, f, ensure_ascii=False, default=json_default)
+    except OSError:
+        pass
 
 
 def _frames(p: Project, a: float = 0.0, b: float | None = None, n: int | None = None) -> list[tuple[float, str]]:

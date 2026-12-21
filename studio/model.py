@@ -6,6 +6,15 @@ import os
 from dataclasses import asdict, dataclass, field, fields
 
 
+def json_default(o):
+    """numpy 숫자 등 JSON이 모르는 값을 보통 숫자·목록으로 (저장 실패 방지)."""
+    if hasattr(o, "item"):
+        return o.item()
+    if hasattr(o, "tolist"):
+        return o.tolist()
+    return str(o)
+
+
 @dataclass
 class Word:
     start: float
@@ -134,7 +143,7 @@ class Project:
     def save(self, path: str) -> None:
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(asdict(self), f, ensure_ascii=False, indent=1)
+            json.dump(asdict(self), f, ensure_ascii=False, indent=1, default=json_default)
         os.replace(tmp, path)
 
     @classmethod
