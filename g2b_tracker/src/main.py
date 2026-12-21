@@ -46,8 +46,10 @@ LIC_CACHE = config.DATA / "license_cache.json"
 
 
 def filter_license(items, days, rules):
-    """입찰공고 중 참가자격 업종에 화물자동차운송주선사업(7605)이 있는 것만 남긴다.
-    사전규격·발주계획·낙찰은 업종 정보가 없어서 이 모드에서는 추적하지 않는다."""
+    """두 갈래로 남긴다.
+    ① 전국 입찰공고 중 참가업종에 화물자동차운송주선사업(7605)이 있는 것
+    ② 대구·경북 기관의 이사·집기 이전 공고 (업종 제한이 없거나 다른 업종이어도) — 입찰·견적공고·사전규격·발주계획
+       → 학교·소방 등이 업종 제한 없이 내는 '집기 이전 용역' 견적공고를 놓치지 않기 위해"""
     from datetime import datetime, timedelta
     code, name = config.LICENSE_CODE, config.LICENSE_NAME
     bids = [it for it in items if it.get("_src") == "bid"]
@@ -86,6 +88,11 @@ def filter_license(items, days, rules):
             it["_license_ok"] = True
             it["_license"] = ", ".join(dict.fromkeys(hit))
             keep.append(it)
+        elif _local_move(it, rules):
+            it["_license"] = ", ".join(names) if names else "업종 제한 없음"
+            keep.append(it)
+    # ② 사전규격·발주계획: 업종 정보가 없으니 대구·경북 이사·이전 건만
+    early = [it for it in items if it.get("_src") in ("pre", "plan") and _local_move(it, rules)]
     # 참가가능지역: 기관 위치가 아니라 '우리(경북 칠곡)가 참가할 수 있는지'로 판단
     ok, out_of_area = [], 0
     for it in keep:
@@ -113,9 +120,17 @@ def filter_license(items, days, rules):
         it["_rgn_names"] = names or "제한 없음"
         ok.append(it)
     LIC_CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    note = (f"업종 필터({name}/{code}): 전국 입찰공고 {len(bids)}건 중 7605 업종 {len(keep)}건 → "
-            f"경북 업체(우리) 참가 가능 {len(ok)}건 (참가지역이 다른 시·도로 묶여 참가 불가 {out_of_area}건 제외)")
-    return ok, note
+    n7605 = sum(1 for it in keep if it.get("_license_ok"))
+    note = (f"업종 필터({name}/{code}): 전국 입찰공고 {len(bids)}건 중 7605 업종 {n7605}건 + 대구·경북 이사·이전 공고 "
+            f"{len(keep) - n7605}건 → 경북 업체(우리) 참가 가능 {len(ok)}건 (참가지역이 다른 시·도로 묶여 참가 불가 {out_of_area}건 제외)"
+            f" / 사전규격·발주계획 대구·경북 이사·이전 {len(early)}건")
+    return ok + early, note
+
+
+def _local_move(it, rules):
+    """대구·경북 기관이 내는 진짜 이사·집기 이전 건인지 (업종 제한과 상관없이)."""
+    rec = R.normalize(it)
+    return bool(R.region_of(rec, rules)) and R.is_history_hit(rec, rules)
 
 
 def run_scan(days):
@@ -210,7 +225,7 @@ def run_daily():
                    + (f"\n  🔗 {r['링크']}" if r.get("링크") else ""))
     new_moves = [m for m in moves if m["_key"] not in seen]
     if new_moves:
-        msg.append(f"\n📋 이사·이전 계약 체결 {len(new_moves)}건 (다른 업체가 따감 → 다음엔 우리 차례):")
+        msg.append(f"\n📋 이사·이전 계약 체결 {len(new_moves)}건 (공고 없이 수의로 나간 것 포함 → 이 담당자에게 '다음 견적 때 불러달라' 전화):")
         for m in new_moves[:5]:
             amt = f"{round((m['낙찰금액'] or m['금액']) / 10000):,}만원" if (m['낙찰금액'] or m['금액']) else ""
             msg.append(f"  · {m['수요기관'] or m['공고기관']} {m['제목'][:30]} {amt} {m['계약방법']}"
