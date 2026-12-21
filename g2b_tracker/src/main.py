@@ -243,11 +243,19 @@ def run_daily():
                        f"{' ☎ ' + m['담당부서'] + ' ' + m['담당전화'] if m['담당전화'] else ''}"
                        + (f" 🔗 {m['링크']}" if m.get("링크") else ""))
     seen |= {m["_key"] for m in moves}
+    pro_new = 0
+    try:  # 이전 예정 기관 (발주계획·공사 공고가 뜬 대구·경북 기관) 쌓기 → 우편 '이전예정' 묶음으로 맨 먼저
+        import prospects
+        pro_new = prospects.update(recs)
+        if pro_new:
+            msg.append(f"\n🏢 이전 예정 기관 새로 {pro_new}곳 → 전용 편지로 우편 준비됨. 15_알리기_도우미.bat 1단계(로그인·결제만)")
+    except Exception as e:
+        logging.warning("이전 예정 기관 건너뜀: %s", e)
     try:  # 우편 DM 주소록: 일주일에 한 번 자동으로 새로 (학교·병원·기관, 보낸 곳·메일 받은 곳 자동 제외)
         import time as _t
         import dm
         last = sorted(config.OUTPUT.glob("우편DM_주소록_*.xlsx"), key=lambda p: p.stat().st_mtime)
-        if not last or _t.time() - last[-1].stat().st_mtime > 7 * 86400:
+        if pro_new or not last or _t.time() - last[-1].stat().st_mtime > 7 * 86400:
             dpath = dm.write()
             msg.append(f"\n📮 우편 DM 주소록 새로 만듦: {dm.LAST_SUMMARY}\n  → {dpath.name} (보낼 때만 e-그린우편에 올리면 됨)")
     except Exception as e:
