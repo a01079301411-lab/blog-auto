@@ -336,15 +336,21 @@ def run_history(months):
 
 def run_check():
     print("공공데이터포털 서비스별 연결 점검\n")
-    ok_all = True
+    ok_all, limited, other = True, 0, 0
     for name, ok, msg, fields in g2b.check():
         ok_all &= ok
-        print(f"  {'O' if ok else 'X'}  {name:<22} {msg}")
+        quota = not ok and ("429" in msg or "LIMITED_NUMBER" in msg)
+        limited += quota
+        other += (not ok and not quota)
+        msg = "오늘 조회 한도 다 씀 → 자정 지나면 자동으로 풀림 (고칠 것 없음)" if quota else msg
+        print(f"  {'O' if ok else ('-' if quota else 'X')}  {name:<22} {msg}")
         if fields:
             logging.getLogger(__name__).info("%s 필드: %s", name, ", ".join(fields))
     print()
     if ok_all:
         print("모두 정상입니다. 2_지금추적.bat 을 실행하세요.")
+    elif not other:
+        print(f"연결은 모두 정상입니다. '-' {limited}개는 오늘 쓸 수 있는 조회 횟수를 다 쓴 것뿐이라 내일 자동으로 풀립니다.")
     else:
         print("X 표시된 서비스는 data.go.kr 에서 '활용신청'을 해 주세요. (README 2단계)\n"
               "신청 직후 1~2시간은 'SERVICE_KEY_IS_NOT_REGISTERED' 가 뜰 수 있어요. 잠시 후 다시 점검하세요.")
