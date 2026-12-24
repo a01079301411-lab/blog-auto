@@ -1,7 +1,9 @@
 """이전 예정 기관 목록 (data/prospects.json).
 매일 추적에서 '앞으로 이사·집기 이전이 생길' 대구·경북 기관을 모은다:
 발주계획·사전규격·입찰공고·학교장터 중 이사 직접 발주, 이전·개청, 리모델링·공간재구조화 등 선행공사.
-이 기관들은 우편 DM '이전예정' 묶음으로 가장 먼저, 전용 편지(우편DM_이전예정_*.pdf)로 보낸다."""
+이 기관들은 우편 DM '이전예정' 묶음으로 가장 먼저, 전용 편지(우편DM_이전예정_*.pdf)로 보낸다.
++ 다른 업체와 이사·이전 계약을 맺은 대구·경북 기관(공고 없는 수의 포함)은 종류='계약' →
+  '계약기관' 묶음, 전용 편지(우편DM_계약기관_*.pdf: 다음 견적 때 불러 달라). 새 계약이 또 잡히면 다시 보낸다."""
 import json
 from datetime import date, timedelta
 
@@ -23,6 +25,41 @@ def load():
         return {}
 
 
+MINE = ("로젠", "티에이치에스")
+
+
+def update_contracts(moves):
+    """이사·이전 계약 체결 기관(다른 업체가 따 간 곳). 반환: 새로 들어온(또는 새 계약이 생긴) 기관 수."""
+    db = load()
+    today = date.today().isoformat()
+    new = 0
+    for m in moves:
+        if any(x in (m.get("계약업체") or "") for x in MINE):
+            continue  # 우리가 딴 건
+        org = (m.get("수요기관") or m.get("공고기관") or "").strip()
+        region = m.get("지역", "")
+        if not org or not region or region in ("타지역", "전국 공고"):
+            continue
+        key = _name(org)
+        cur = db.get(key)
+        if cur and cur.get("종류", "예정") != "계약":
+            continue  # 이전 예정 기관이면 그쪽 편지가 우선
+        day = (m.get("공고일") or "")[:10] or today
+        if not cur:
+            cur = db[key] = {"기관": org, "첫발견": today, "종류": "계약", "계약일": ""}
+        if day > cur.get("계약일", ""):
+            new += 1
+            amt = m.get("낙찰금액") or m.get("금액") or 0
+            cur.update({"사업": (m.get("제목") or "")[:80], "계약일": day, "업체": (m.get("계약업체") or "")[:30],
+                        "금액": f"{round(amt / 10000):,}만원" if amt else "", "방법": m.get("계약방법", "")})
+        cur.update({"출처": "계약", "최근": today, "지역": region, "점수": cur.get("점수", 0),
+                    "담당": m.get("담당자", "") or cur.get("담당", ""),
+                    "부서": m.get("담당부서", "") or cur.get("부서", ""),
+                    "전화": (m.get("담당전화", "") if "*" not in (m.get("담당전화") or "") else "") or cur.get("전화", "")})
+    STORE.write_text(json.dumps(db, ensure_ascii=False, indent=0), encoding="utf-8")
+    return new
+
+
 def update(recs):
     """오늘 추적 결과에서 이전 예정 기관을 쌓는다. 반환: 새로 들어온 기관 수."""
     db = load()
@@ -41,9 +78,9 @@ def update(recs):
             continue
         key = _name(org)
         cur = db.get(key)
-        if not cur:
+        if not cur or cur.get("종류") == "계약":
             new += 1
-            cur = db[key] = {"기관": org, "첫발견": today}
+            cur = db[key] = {"기관": org, "첫발견": today, "종류": "예정"}
         cur.update({"사업": (r.get("제목") or "")[:80], "출처": r.get("출처", ""), "최근": today,
                     "담당": r.get("담당자", "") or cur.get("담당", ""), "전화": r.get("담당전화", "") or cur.get("전화", ""),
                     "지역": region, "점수": max(r.get("점수", 0), cur.get("점수", 0))})

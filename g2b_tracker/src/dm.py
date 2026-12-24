@@ -23,8 +23,8 @@ LAST_SUMMARY = ""
 NEAR = ("경산", "칠곡", "고령", "성주", "군위", "달성", "왜관", "하양", "진량")
 LEVEL = {"고등학교": 0, "특수학교": 1, "중학교": 2, "초등학교": 3,
          "상급종합병원": 0, "종합병원": 1, "병원": 2, "요양병원": 3, "정신병원": 4, "치과병원": 5, "한방병원": 6,
-         "이전예정": -1, "지자체": 0, "교육청": 1, "공공기관": 2, "법원검찰": 3, "대학": 4}
-PDF = {"이전예정": "우편DM_이전예정_간편_1장양면.pdf", "도서관": "우편DM_도서관_간편_1장양면.pdf", "학교": "우편DM_학교_간편_1장양면.pdf", "기관": "우편DM_기관_간편_1장양면.pdf", "병원": "우편DM_병원_간편_1장양면.pdf"}
+         "이전예정": -2, "계약기관": -1, "지자체": 0, "교육청": 1, "공공기관": 2, "법원검찰": 3, "대학": 4}
+PDF = {"이전예정": "우편DM_이전예정_간편_1장양면.pdf", "계약기관": "우편DM_계약기관_간편_1장양면.pdf", "도서관": "우편DM_도서관_간편_1장양면.pdf", "학교": "우편DM_학교_간편_1장양면.pdf", "기관": "우편DM_기관_간편_1장양면.pdf", "병원": "우편DM_병원_간편_1장양면.pdf"}
 COLS = ["묶음", "받는분", "우편번호", "기본주소", "상세주소", "전화번호", "지역", "구분", "동봉 PDF", "주소확인"]
 UPLOAD = ["받는분", "우편번호", "기본주소", "상세주소"]  # e-그린우편 수신자: 성명 · 우편번호 · 주소 순
 
@@ -93,9 +93,11 @@ def build(cache_only=False):
     exclude = {_name(r.get("기관")) for r in _read(DATA / "dm_exclude.csv")}
     done = {_name(r.get("받는분", "").replace(" 행정실", "")) for r in _read(DATA / "dm_sent.csv")}
 
+    named = [d for d in done if d.endswith("님")]  # '○○학교 행정실 홍길동 님' 처럼 담당자 이름을 붙여 보낸 곳
+
     def skip(name):
         n = _name(name)
-        return n in exclude or n in done or any(n.endswith(e) or e.endswith(n) for e in emailed if len(e) >= 4)
+        return n in exclude or n in done or any(d.startswith(n) for d in named if len(n) >= 4) or any(n.endswith(e) or e.endswith(n) for e in emailed if len(e) >= 4)
 
     rows = []
     for s in neis.load():
@@ -129,19 +131,36 @@ def build(cache_only=False):
                      "구분": r.get("유형") or "기관", "주소확인": r.get("주소확인") or "직접 입력"})
     # 이전 예정 기관(발주계획·공사 공고가 뜬 곳)은 원래 묶음에서 빼서 '이전예정'으로 맨 먼저, 전용 편지로
     import prospects
-    sent_pro = {_name(r.get("받는분", "")) for r in _read(DATA / "dm_sent.csv") if (r.get("차수") or "").startswith("이전예정")}
+    sent_pro, sent_con = set(), {}
+    for r in _read(DATA / "dm_sent.csv"):
+        n, lb = _name(r.get("받는분", "")), r.get("차수") or ""
+        if lb.startswith("이전예정"):
+            sent_pro.add(n)
+        elif lb.startswith("계약기관"):
+            sent_con[n] = max(sent_con.get(n, ""), r.get("발송일", ""))
     pro_rows = []
     for p, row in prospects.match(rows + _unsent_base(cache_only)):
+        con = p.get("종류") == "계약"
+        g = "계약기관" if con else "이전예정"
         if row is None:
-            pro_rows.append({"그룹": "주소필요", "받는분": f'{p["기관"]} (이전예정: {p["사업"][:30]})', "우편번호": "",
+            pro_rows.append({"그룹": "주소필요", "받는분": f'{p["기관"]} ({g}: {p["사업"][:30]})', "우편번호": "",
                              "기본주소": "", "상세주소": "", "전화번호": p.get("전화", ""), "지역": p.get("지역", "기타"),
-                             "구분": "이전예정", "주소확인": "주소 필요 (예정기관)"})
+                             "구분": g, "주소확인": f"주소 필요 ({g})"})
             continue
-        if _name(row["받는분"]) in sent_pro:
+        base = _name(row["받는분"])
+        if con:  # 계약기관: 보낸 뒤 새 계약이 또 잡혔을 때만 다시
+            last = max((d for n, d in sent_con.items() if n.startswith(base)), default="")
+            if last and p.get("계약일", "") <= last:
+                continue
+        elif base in sent_pro:
             continue
         if row in rows:
             rows.remove(row)
-        pro_rows.append(dict(row, 그룹="이전예정", 구분="이전예정", 주소확인=f'{row["주소확인"]} · {p["사업"][:40]}'))
+        who = row["받는분"]
+        if con and p.get("담당") and "*" not in p["담당"]:
+            who = f'{who} {p["담당"]} 님'
+        pro_rows.append(dict(row, 받는분=who, 그룹=g, 구분=g,
+                             주소확인=f'{row["주소확인"]} · {p.get("계약일", "")} {p["사업"][:40]}'))
     rows = pro_rows + rows
     order = {"대구": 0, "대구근교": 1, "경북": 2, "기타": 3}
     rows.sort(key=lambda r: (order.get(r["지역"], 3), LEVEL.get(r["구분"], 9), r["받는분"]))
@@ -230,7 +249,7 @@ def next_label():
     for r in build(cache_only=True):
         if r["묶음"] != "주소필요" and r["묶음"] not in labels:
             labels.append(r["묶음"])
-    for g in ("이전예정", "기관", "도서관", "병원", "학교"):
+    for g in ("이전예정", "계약기관", "기관", "도서관", "병원", "학교"):
         for lb in labels:
             if lb.startswith(g):
                 return lb

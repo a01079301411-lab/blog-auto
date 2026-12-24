@@ -244,11 +244,20 @@ def run_daily():
                        + (f" 🔗 {m['링크']}" if m.get("링크") else ""))
     seen |= {m["_key"] for m in moves}
     pro_new = 0
+    try:  # 계약 체결 기관(다른 업체가 따 간 곳) → '다음 견적 때 불러 달라' 편지 우편 묶음 '계약기관'
+        import prospects
+        con_new = prospects.update_contracts(moves)
+        if con_new:
+            pro_new += con_new
+            msg.append(f"\n✉ 이사 계약한 기관 {con_new}곳 → '다음 견적 때 저희도 불러 주세요' 전용 편지 우편 준비됨. 15_알리기_도우미.bat 1단계(로그인·결제만)")
+    except Exception as e:
+        logging.warning("계약 기관 편지 건너뜀: %s", e)
     try:  # 이전 예정 기관 (발주계획·공사 공고가 뜬 대구·경북 기관) 쌓기 → 우편 '이전예정' 묶음으로 맨 먼저
         import prospects
-        pro_new = prospects.update(recs)
-        if pro_new:
-            msg.append(f"\n🏢 이전 예정 기관 새로 {pro_new}곳 → 전용 편지로 우편 준비됨. 15_알리기_도우미.bat 1단계(로그인·결제만)")
+        p_new = prospects.update(recs)
+        pro_new += p_new
+        if p_new:
+            msg.append(f"\n🏢 이전 예정 기관 새로 {p_new}곳 → 전용 편지로 우편 준비됨. 15_알리기_도우미.bat 1단계(로그인·결제만)")
     except Exception as e:
         logging.warning("이전 예정 기관 건너뜀: %s", e)
     try:  # 우편 DM 주소록: 일주일에 한 번 자동으로 새로 (학교·병원·기관, 보낸 곳·메일 받은 곳 자동 제외)
