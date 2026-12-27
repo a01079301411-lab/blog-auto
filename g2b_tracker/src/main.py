@@ -164,6 +164,89 @@ def run_scan(days):
     notifier.notify(f"[나라장터] 열려 있는 7605 공고 {len(recs)}건 다시 뽑음 → {page.name}")
 
 
+CONTRACT_KWS = ["이사", "이전", "이삿짐", "재배치", "문서고", "이송", "보관"]
+BACKFILL = config.DATA / "contract_backfill.json"
+
+
+def contract_moves(start, end, rules):
+    """기간 안 대구·경북 이사·이전 계약 체결 (수의 포함)."""
+    citems, cerr = g2b.collect_contracts(start, end, CONTRACT_KWS)
+    moves, keys = [], set()
+    for it in citems:
+        c = R.normalize(it)
+        c["지역"] = c["_region"] = R.region_of(c, rules)
+        if c["_region"] and R.is_history_hit(c, rules) and c["_key"] not in keys:
+            c["출처"] = "계약"
+            keys.add(c["_key"])
+            moves.append(c)
+    return moves, cerr
+
+
+def backfill_contracts(rules, months=36, step=6):
+    """지난 3년 이사·이전 계약 기관을 6개월씩 거꾸로 받아 '계약기관' 편지 대상으로.
+    하루 조회 한도에 걸리면 거기서 멈추고 다음 실행 때 이어서. 반환 (새 기관 수, 받은 개월, 오류)."""
+    from datetime import datetime, timedelta
+    import prospects
+    try:
+        st = json.loads(BACKFILL.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st = {"done": 0}
+    new, errs = 0, []
+    while st["done"] < months:
+        now = datetime.now()
+        end = now - timedelta(days=30 * st["done"])
+        start = now - timedelta(days=30 * min(st["done"] + step, months))
+        try:
+            moves, e = contract_moves(start, end, rules)
+        except g2b.ApiError as ex:
+            moves, e = [], [str(ex)]
+        if any("LIMITED" in x.upper() or "429" in x for x in e):
+            errs += e
+            break  # 이 구간은 다음에 다시
+        contacts.update(moves, move_contract=True)
+        new += prospects.update_contracts(moves)
+        st["done"] = min(st["done"] + step, months)
+        st["날짜"] = R.today()
+        BACKFILL.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        print(f"  지난 계약 {st['done']}개월치 받음 (이 구간 이사·이전 계약 {len(moves)}건)")
+    return new, st["done"], errs
+
+
+def contract_report():
+    """계약기관 편지 대상 현황 → output/계약기관_목록_날짜.xlsx, 요약 문자열."""
+    import csv
+    import dm
+    import prospects
+    from openpyxl import Workbook
+    from report import _sheet
+    pros = [v for v in prospects.load().values() if v.get("종류") == "계약"]
+    rows = [r for r in dm.build(cache_only=True) if r["구분"] == "계약기관"]
+    ready = [r for r in rows if r["그룹"] == "계약기관"]
+    need = [r for r in rows if r["그룹"] == "주소필요"]
+    sent = set()
+    try:
+        with (config.DATA / "dm_sent.csv").open(encoding="utf-8-sig") as fh:
+            sent = {r["받는분"] for r in csv.DictReader(fh) if (r.get("차수") or "").startswith("계약기관")}
+    except OSError:
+        pass
+    by = {}
+    for v in pros:
+        by[v.get("지역", "기타")] = by.get(v.get("지역", "기타"), 0) + 1
+    cols = ["기관", "지역", "계약일", "사업", "업체", "금액", "방법", "부서", "담당", "전화"]
+    wb = Workbook()
+    wb.active.title = "계약기관 전체"
+    _sheet(wb.active, sorted(pros, key=lambda v: v.get("계약일", ""), reverse=True), cols)
+    _sheet(wb.create_sheet("우편 준비됨"), ready, ["묶음", "받는분", "기본주소", "전화번호", "주소확인"])
+    _sheet(wb.create_sheet("주소필요"), need, ["받는분", "전화번호", "지역"])
+    path = config.OUTPUT / f"계약기관_목록_{R.today()}.xlsx"
+    wb.save(path)
+    days = sorted(v.get("계약일", "") for v in pros if v.get("계약일"))
+    span = f"{days[0]}~{days[-1]}" if days else "-"
+    text = (f"계약기관 {len(pros)}곳 ({', '.join(f'{k} {n}' for k, n in by.items())}) · 계약일 {span}\n"
+            f"  우편 준비됨 {len(ready)}곳 · 주소필요 {len(need)}곳 · 이미 보냄 {len(sent)}곳 → {path.name}")
+    return text, path
+
+
 def run_daily():
     try:  # 자료가 빠졌으면 백업에서 되살리고, 오늘 백업 (프로그램 폴더 밖 '문서\\나라장터_백업'에도)
         import backup
@@ -193,15 +276,8 @@ def run_daily():
     moves = []
     try:
         from datetime import datetime, timedelta
-        citems, cerr = g2b.collect_contracts(datetime.now() - timedelta(days=days), datetime.now(),
-                                             ["이사", "이전", "이삿짐", "재배치", "문서고", "이송", "보관"])
+        moves, cerr = contract_moves(datetime.now() - timedelta(days=days), datetime.now(), rules)
         errors += cerr
-        for it in citems:
-            c = R.normalize(it)
-            c["지역"] = c["_region"] = R.region_of(c, rules)
-            if c["_region"] and R.is_history_hit(c, rules) and c["_key"] not in {m["_key"] for m in moves}:
-                c["출처"] = "계약"
-                moves.append(c)
     except g2b.ApiError as e:
         errors.append(f"계약정보: {e}")
     new_keys = {r["_key"] for r in recs if not (set(r.get("_dupkeys", [])) & seen)} - seen
@@ -250,6 +326,12 @@ def run_daily():
         if con_new:
             pro_new += con_new
             msg.append(f"\n✉ 이사 계약한 기관 {con_new}곳 → '다음 견적 때 저희도 불러 주세요' 전용 편지 우편 준비됨. 15_알리기_도우미.bat 1단계(로그인·결제만)")
+        if not BACKFILL.exists() or json.loads(BACKFILL.read_text(encoding="utf-8")).get("done", 0) < 36:
+            b_new, b_done, b_err = backfill_contracts(rules)
+            pro_new += b_new
+            rep, _ = contract_report()
+            msg.append(f"\n📚 지난 3년 이사 계약 기관 받는 중: {b_done}/36개월 완료, 새로 {b_new}곳"
+                       + (" (오늘 조회 한도 → 내일 이어서)" if b_err else "") + f"\n  {rep}")
     except Exception as e:
         logging.warning("계약 기관 편지 건너뜀: %s", e)
     try:  # 이전 예정 기관 (발주계획·공사 공고가 뜬 대구·경북 기관) 쌓기 → 우편 '이전예정' 묶음으로 맨 먼저
@@ -402,6 +484,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--history", type=int)
+    ap.add_argument("--contracts", type=int)
+    ap.add_argument("--report", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--calllist", action="store_true")
@@ -474,6 +558,24 @@ def main():
             run_check()
         elif a.history:
             run_history(a.history)
+        elif a.contracts:
+            import dm
+            BACKFILL.unlink(missing_ok=True)
+            print(f"지난 {a.contracts}개월 이사·이전 계약 기관을 받는 중... (10~30분)")
+            b_new, b_done, b_err = backfill_contracts(R.load_rules(), months=a.contracts)
+            dm.write()
+            rep, path = contract_report()
+            print(f"\n새로 {b_new}곳 · {b_done}/{a.contracts}개월 완료" + (" (조회 한도 → 내일 자동으로 이어서)" if b_err else ""))
+            print(rep)
+            notifier.notify(f"[계약기관 편지 대상]\n{rep}")
+            if not QUIET:
+                os.startfile(path) if hasattr(os, "startfile") else None
+        elif a.report:
+            rep, path = contract_report()
+            print(rep)
+            notifier.notify(f"[계약기관 편지 대상]\n{rep}")
+            if not QUIET and hasattr(os, "startfile"):
+                os.startfile(path)
         else:
             run_daily()
     except Exception as e:  # 자동실행 중 멈추면 알림

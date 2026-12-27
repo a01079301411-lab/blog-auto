@@ -45,10 +45,13 @@ def update_contracts(moves):
         if cur and cur.get("종류", "예정") != "계약":
             continue  # 이전 예정 기관이면 그쪽 편지가 우선
         day = (m.get("공고일") or "")[:10] or today
+        fresh = (date.today() - timedelta(days=60)).isoformat()
         if not cur:
-            cur = db[key] = {"기관": org, "첫발견": today, "종류": "계약", "계약일": ""}
-        if day > cur.get("계약일", ""):
             new += 1
+            cur = db[key] = {"기관": org, "첫발견": today, "종류": "계약", "계약일": ""}
+        elif day > cur.get("계약일", "") and day >= fresh:
+            new += 1  # 예전에 한 기관이 최근 또 계약 → 다시 보낼 대상
+        if day > cur.get("계약일", ""):
             amt = m.get("낙찰금액") or m.get("금액") or 0
             cur.update({"사업": (m.get("제목") or "")[:80], "계약일": day, "업체": (m.get("계약업체") or "")[:30],
                         "금액": f"{round(amt / 10000):,}만원" if amt else "", "방법": m.get("계약방법", "")})
