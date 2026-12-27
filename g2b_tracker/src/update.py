@@ -12,7 +12,13 @@ ROOT = Path(__file__).resolve().parent.parent
 ZIP_URL = "https://github.com/a01079301411-lab/blog-auto/archive/refs/heads/claude/magical-darwin-l927px.zip"
 SUB = "g2b_tracker/"
 STATE = ROOT / ".update_state.json"
-NEVER = {".env", "output", "logs", "backup", "영업DB.xlsx", "data/seen.json", "data/state.json", "data/contacts.json", "data/contacts_v2.json", "data/schools.json", "data/my_contacts.csv", "data/sent.json", "data/license_cache.json", "data/dm_sent.csv", "data/dm_exclude.csv", "data/dm_extra.csv", "data/docu24_sent.csv", "data/contacts_v2.json", "data/prospects.json", "data/contract_backfill.json", ".update_state.json"}
+NEVER = {".env", "output", "logs", "backup", "영업DB.xlsx", "data/seen.json", "data/state.json", "data/contacts.json", "data/contacts_v2.json", "data/schools.json", "data/my_contacts.csv", "data/sent.json", "data/license_cache.json", "data/dm_sent.csv", "data/dm_exclude.csv", "data/dm_extra.csv", "data/docu24_sent.csv", "data/contacts_v2.json", "data/prospects.json", "data/contract_backfill.json", "data/hospitals.json", "data/libraries.json", ".update_state.json"}
+
+
+import sys as _sys
+for _s in (_sys.stdout, _sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(errors="replace")
 
 
 def fp(b):
@@ -78,13 +84,17 @@ def main():
         cur = target.read_bytes() if target.exists() else None
         if cur == data:
             continue
-        if cur is not None and rel.startswith("data/") and rel in state and fp(cur) != state[rel]:
-            target.with_name(target.name + ".새버전").write_bytes(data)
+        if cur is not None and rel in state and fp(cur) != state[rel]:  # 이 PC 에서 고친 파일(자료·프로그램)은 덮어쓰지 않는다
+            if fp(data) != state[rel]:  # 깃허브 쪽도 바뀌었을 때만 옆에 둔다
+                target.with_name(target.name + ".새버전").write_bytes(data)
             new_state[rel] = state[rel]
-            kept.append(rel)
+            if fp(data) != state[rel]:
+                kept.append(rel)
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        tmp = target.with_name(target.name + ".받는중")
+        tmp.write_bytes(data)
+        tmp.replace(target)
         changed.append(rel)
     STATE.write_text(json.dumps(new_state, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"업데이트 {len(changed)}개 파일." + (f" 직접 고치신 파일 {len(kept)}개는 그대로 두고 '.새버전'을 옆에 놨어요." if kept else ""))

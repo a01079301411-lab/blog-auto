@@ -19,3 +19,10 @@ data/dm_sent.csv
 data/dm_exclude.csv
 data/dm_extra.csv
 data/license_cache.json
+data/prospects.json
+data/contract_backfill.json
+data/hospitals.json
+data/libraries.json
+data/docu24_sent.csv
+src/update_key.py
+*.xlsx

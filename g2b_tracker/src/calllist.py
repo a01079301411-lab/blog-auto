@@ -7,7 +7,6 @@ C  기본 영업 리스트 78곳 중 위에 없는 기관 (대표번호로 총�
 → output/영업콜리스트_날짜.xlsx + 영업DB.xlsx 맨 앞 '콜리스트' 시트 (통화결과 칸은 기존 값 유지)
 """
 import csv
-import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +15,7 @@ from openpyxl import Workbook, load_workbook
 
 from config import DATA, OUTPUT, ROOT
 import neis
+import store
 
 SHEET = "콜리스트"
 COLS = ["순위", "등급", "기관", "기관유형", "지역", "연락할 곳", "전화", "이메일", "근거", "최근 이사계약",
@@ -45,7 +45,7 @@ def _script(org, kind):
 
 def _timing(org, last):
     if any(w in org for w in ("학교", "초등", "중학", "고등")):
-        return "지금(11월): 12~2월 겨울방학 공사 견적 명단 / 5~6월: 여름방학"
+        return "10~2월: 겨울방학 공사 견적 명단 / 5~7월: 여름방학 공사"
     if "조직개편" in (last or "") or "부서이동" in (last or ""):
         return "12월·6월: 1월·7월 조직개편 이사 전에"
     return "리모델링·이전 계획 확인"
@@ -53,16 +53,14 @@ def _timing(org, last):
 
 def build():
     rows, seen_org = [], set()
-    contacts = {}
-    try:
-        contacts = json.loads((DATA / "contacts_v2.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pass
+    contacts = store.load_json(DATA / "contacts_v2.json", {})[0]
     now_year = datetime.now().year
     # S, A: 나라장터에서 모은 관공서 담당자
     for c in contacts.values():
         if c.get("구분") not in ("기관", None) or not c.get("전화"):
             continue
+        if c.get("지역") in ("전국 공고", "타지역"):
+            continue  # 다른 지역 기관은 전화 영업 대상이 아님
         org = c["기관"]
         n = int(c.get("이사계약 이력") or 0)
         day = c.get("최근일") or ""
@@ -263,10 +261,7 @@ def _mark_dm(rows):
 def _mark_sent(rows):
     """메일 보낸 곳: 통화결과 'C 메일발송 MM/DD', 다음연락일 = 다음 분기 소식 예정월 (회신 없다고 따로 연락하지 않음).
     수신거부: 'E 수신거부'."""
-    try:
-        sent = json.loads((DATA / "sent.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
+    sent = store.load_json(DATA / "sent.json", {})[0]
     from datetime import timedelta
 
     def next_quarter(first):
@@ -277,16 +272,17 @@ def _mark_sent(rows):
                     return f"{y}-{m:02d} 분기 소식"
         return ""
     for r in rows:
-        info = sent.get((r.get("이메일") or "").lower())
-        if not info:
-            continue
-        if info.get("수신거부"):
+        mails = [m.strip().lower() for m in str(r.get("이메일") or "").split(",") if m.strip()]
+        infos = [sent[m] for m in mails if m in sent]  # 한 기관에 주소가 여러 개일 수 있음
+        refused = [i for i in infos if i.get("수신거부")]
+        if refused and len(refused) == len(mails):
             r["통화결과"], r["다음연락일"] = "E 수신거부", ""
             continue
-        if not info.get("발송일"):
+        days = [i["발송일"] for i in infos if i.get("발송일") and not i.get("수신거부")]
+        if not days:
             continue
-        r["통화결과"] = f"C 메일발송 {info['발송일'][5:10].replace('-', '/')}"
-        r["다음연락일"] = next_quarter(info["발송일"])
+        r["통화결과"] = f"C 메일발송 {max(days)[5:10].replace('-', '/')}" + (" (일부 수신거부)" if refused else "")
+        r["다음연락일"] = next_quarter(max(days))
 
 
 def write():
@@ -299,7 +295,7 @@ def write():
     wb = Workbook()
     wb.active.title = SHEET
     _sheet(wb.active, rows, COLS)
-    wb.save(path)
+    path = store.save_book(wb, path)
     db = ROOT / "영업DB.xlsx"
     if db.exists():
         try:
@@ -322,18 +318,19 @@ def write():
                              if x.strip() and x.strip().lower() not in managed_mails]
                     if typed and not r.get("이메일"):  # 엑셀에 직접 적은 이메일만 살린다
                         r["이메일"] = ", ".join(typed)
-                    for k in ("통화결과", "다음연락일"):
-                        if old.get(k) and not str(r.get(k, "")).startswith("C 메일발송"):
-                            r[k] = old.get(k)
-                        elif old.get(k) and str(old.get(k)).startswith(("A", "B")):  # 견적요청·명단등록이 더 앞선 단계
-                            r[k] = old.get(k)
+                    # 직접 적은 값(A·B·D·E·F 등)은 항상 살리고, 프로그램이 적은 값만 새로 바꾼다
+                    if old.get("통화결과") and not str(old["통화결과"]).startswith("C 메일발송") \
+                            and not str(r.get("통화결과", "")).startswith("E 수신거부"):
+                        r["통화결과"] = old["통화결과"]
+                    if old.get("다음연락일") and not str(old["다음연락일"]).endswith("분기 소식"):
+                        r["다음연락일"] = old["다음연락일"]
                     own = [x for x in str(old.get("메모") or "").split(" · ")
                            if x and x not in managed_memos and x not in (r.get("메모") or "")]
                     if own:
                         r["메모"] = " · ".join(x for x in [r.get("메모", "")] + own if x)
             _sheet(wb.create_sheet(SHEET, 0), rows, COLS)
             wb.active = 0
-            wb.save(db)
+            store.save_book(wb, db, fallback=False)
         except PermissionError:
             print("영업DB.xlsx 가 열려 있어서 '콜리스트' 시트는 못 고쳤어요. output 폴더의 영업콜리스트 파일을 보세요.")
     return path, len(rows)

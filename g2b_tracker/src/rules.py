@@ -249,7 +249,9 @@ def _deadline_passed(rec):
     digits = re.sub(r"\D", "", rec["마감일"])
     if len(digits) < 8:
         return False
-    return digits[:12].ljust(12, "0") < datetime.now().strftime("%Y%m%d%H%M")
+    if len(digits) < 12:  # 날짜만 있으면 그날 끝까지는 열려 있는 것으로
+        digits = digits[:8] + "2359"
+    return digits[:12] < datetime.now().strftime("%Y%m%d%H%M")
 
 
 def _project_key(rec, rules):
@@ -291,7 +293,7 @@ def evaluate(items, rules):
     merged = []
     for g in groups.values():
         stage_rank = {"입찰공고": 0, "사전규격": 1, "발주계획": 2}
-        g.sort(key=lambda r: (r["등급"] == "마감", -r["점수"], stage_rank.get(r["출처"], 3)))
+        g.sort(key=lambda r: (r["등급"] == "마감", stage_rank.get(r["출처"], 3), -r["점수"]))  # 진짜 입찰공고를 맨 앞에
         top = g[0]
         if len(g) > 1:
             top["이유"] += f" · 같은 사업 {len(g)}건"

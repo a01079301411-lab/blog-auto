@@ -16,6 +16,8 @@ echo.
 echo [2/5] 매일 자동 실행을 이 폴더로 다시 등록 (추적 07:40, 메일 08:30~)
 schtasks /Create /SC DAILY /TN "G2B_Tracker" /TR "\"%CD%\auto_run.bat\"" /ST 07:40 /F
 schtasks /Create /SC DAILY /TN "G2B_Mail" /TR "\"%CD%\auto_mail.bat\"" /ST 08:30 /RI 30 /DU 10:00 /F
+powershell -NoProfile -Command "$s=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew; Set-ScheduledTask -TaskName G2B_Tracker -Settings $s | Out-Null"
+powershell -NoProfile -Command "$s=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew; Set-ScheduledTask -TaskName G2B_Mail -Settings $s | Out-Null"
 echo.
 echo [3/5] 최신 버전으로 업데이트 (자동 백업 포함)
 python src\update.py

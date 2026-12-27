@@ -6,7 +6,6 @@
 원도급사·경쟁 이사업체는 넣지 않는다 (원도급사는 매일 엑셀 '원도급사' 시트에만).
 영업DB.xlsx 의 '관공서담당자' 시트만 매번 새로 쓴다. 다른 시트는 건드리지 않는다.
 """
-import json
 import re
 import logging
 
@@ -14,6 +13,7 @@ from openpyxl import Workbook, load_workbook
 
 from config import DATA, OUTPUT, ROOT
 import rules as R
+import store
 
 log = logging.getLogger(__name__)
 STORE = DATA / "contacts_v2.json"  # v2: 진짜 이사 계약만 (예전 폐기물 운반 등 섞인 목록은 버림)
@@ -23,10 +23,7 @@ COLS = ["우선", "기관", "기관유형", "지역", "담당부서", "담당자
 
 
 def _load():
-    try:
-        db = json.loads(STORE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    db = store.load_json(STORE, {})[0]
     # 예전 버전이 모은 업체 연락처는 버린다
     return {k: v for k, v in db.items() if v.get("구분", "기관") in ("기관", "발주기관 담당")}
 
@@ -73,7 +70,7 @@ def update(recs, move_contract=False):
         src = "계약" if move_contract or r.get("출처") == "계약" else r.get("출처", "")
         if src and src not in cur["출처"]:
             cur["출처"] = ",".join(x for x in (cur["출처"], src) if x)
-    STORE.write_text(json.dumps(db, ensure_ascii=False, indent=0), encoding="utf-8")
+    store.save_json(STORE, db, indent=0)
     write_sheet(db)
     return added, len(db)
 
@@ -98,7 +95,7 @@ def write_sheet(db=None):
     wb = Workbook()
     wb.active.title = SHEET
     _sheet(wb.active, rows, COLS)
-    wb.save(OUTPUT / "관공서담당자.xlsx")
+    store.save_book(wb, OUTPUT / "관공서담당자.xlsx")
     path = ROOT / "영업DB.xlsx"
     if not path.exists():
         return
@@ -108,6 +105,6 @@ def write_sheet(db=None):
             if old in wb.sheetnames:
                 del wb[old]
         _sheet(wb.create_sheet(SHEET, 1), rows, COLS)
-        wb.save(path)
+        store.save_book(wb, path, fallback=False)
     except PermissionError:
         print("영업DB.xlsx 가 엑셀에 열려 있어서 '관공서담당자' 시트는 못 고쳤어요. output\\관공서담당자.xlsx 를 보세요.")

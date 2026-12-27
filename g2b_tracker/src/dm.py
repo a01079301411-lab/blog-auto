@@ -10,16 +10,17 @@
 출력: output/우편DM_주소록_날짜.xlsx → 인터넷우체국 e-그린우편 수신자 업로드에 사용
 """
 import csv
-import json
 from datetime import datetime
 
 from openpyxl import Workbook
 
 from config import DATA, OUTPUT
 import neis
+import store
 
 BATCH = 300
 LAST_SUMMARY = ""
+UPLOADED = OUTPUT / "_올린명단.json"
 NEAR = ("경산", "칠곡", "고령", "성주", "군위", "달성", "왜관", "하양", "진량")
 LEVEL = {"고등학교": 0, "특수학교": 1, "중학교": 2, "초등학교": 3,
          "상급종합병원": 0, "종합병원": 1, "병원": 2, "요양병원": 3, "정신병원": 4, "치과병원": 5, "한방병원": 6,
@@ -47,10 +48,7 @@ def _name(n):
 def _emailed_names():
     """메일을 이미 받은 기관 이름 (드라이브 연락처 + 보낸 기록)."""
     import calllist
-    try:
-        sent = json.loads((DATA / "sent.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        sent = {}
+    sent = store.load_json(DATA / "sent.json", {})[0]
     names = set()
     _, groups, _, _ = calllist._mine()
     for key, g in groups.items():
@@ -83,7 +81,7 @@ def _unsent_base(cache_only):
         if r.get("받는분") and (r.get("기본주소") or "").strip() and _name(r["받는분"]) not in exclude:
             out.append({"그룹": "기관", "받는분": r["받는분"], "우편번호": r.get("우편번호", ""), "기본주소": r["기본주소"],
                         "상세주소": r.get("상세주소", ""), "전화번호": r.get("전화번호", ""), "지역": r.get("지역") or _region(r["기본주소"]),
-                        "구분": r.get("유형") or "기관", "주소확인": r.get("주소확인") or "직접 입력"})
+                        "구분": r.get("유형") or "기관", "주소확인": r.get("주소확인") or "직접 입력", "기관명": r.get("기관명") or ""})
     return out
 
 
@@ -92,6 +90,7 @@ def build(cache_only=False):
     emailed = _emailed_names()
     exclude = {_name(r.get("기관")) for r in _read(DATA / "dm_exclude.csv")}
     done = {_name(r.get("받는분", "").replace(" 행정실", "")) for r in _read(DATA / "dm_sent.csv")}
+    done |= {d[:-3] for d in done if d.endswith(("총무과", "관장님"))}  # '○○병원 총무과'·'○○도서관 관장님' 으로 보낸 곳
 
     named = [d for d in done if d.endswith("님")]  # '○○학교 행정실 홍길동 님' 처럼 담당자 이름을 붙여 보낸 곳
 
@@ -139,7 +138,7 @@ def build(cache_only=False):
         elif lb.startswith("계약기관"):
             sent_con[n] = max(sent_con.get(n, ""), r.get("발송일", ""))
     pro_rows = []
-    for p, row in prospects.match(rows + _unsent_base(cache_only)):
+    for p, row in prospects.match(rows + _unsent_base(cache_only), exclude):
         con = p.get("종류") == "계약"
         g = "계약기관" if con else "이전예정"
         if row is None:
@@ -154,8 +153,9 @@ def build(cache_only=False):
                 continue
         elif base in sent_pro:
             continue
-        if row in rows:
-            rows.remove(row)
+        # 같은 곳이 일반 묶음에도 있으면 빼서 두 통 가지 않게 (주소까지 같은 '기관' 행 포함, 단과대처럼 상세주소로 나뉜 곳은 별개)
+        rows = [r for r in rows if not (r["기본주소"] == row["기본주소"] and (
+            _name(r["받는분"]) == base or (r["그룹"] == "기관" and not row["상세주소"])))]
         who = row["받는분"]
         if con and p.get("담당") and "*" not in p["담당"]:
             who = f'{who} {p["담당"]} 님'
@@ -187,7 +187,7 @@ def write():
     for b in labels:
         _sheet(wb.create_sheet(b), [r for r in rows if r["묶음"] == b], UPLOAD if b != "주소필요" else COLS)
     path = OUTPUT / f"우편DM_주소록_{datetime.now():%Y-%m-%d}.xlsx"
-    wb.save(path)
+    path = store.save_book(wb, path)
     by = {}
     for r in rows:
         by[r["그룹"]] = by.get(r["그룹"], 0) + 1
@@ -212,7 +212,11 @@ def mark_sent(label):
     label = str(label).strip().replace("차", "").replace("_", "")
     if label.isdigit():
         label = f"학교{label}"
-    rows = [r for r in build() if r["묶음"] == label]
+    made = store.load_json(UPLOADED, {})[0]
+    if made.get("묶음") == label:  # 실제로 올린 그 파일의 명단으로 기록 (그사이 묶음이 바뀌었어도)
+        rows = made["명단"]
+    else:
+        rows = [r for r in build(cache_only=True) if r["묶음"] == label]
     if not rows:
         print(f"'{label}' 묶음이 없어요. 주소록 시트 이름(예: 학교1, 병원1, 기관1)을 그대로 넣어 주세요.")
         return
@@ -225,6 +229,7 @@ def mark_sent(label):
         day = datetime.now().strftime("%Y-%m-%d")
         for r in rows:
             w.writerow([day, label, r["받는분"], r["전화번호"]])
+    UPLOADED.unlink(missing_ok=True)
     print(f"{label} {len(rows)}곳을 '우편 발송'으로 기록했어요. 다음 주소록부터 빠집니다.")
 
 
@@ -239,7 +244,8 @@ def upload_file(label):
     wb.active.title = label
     _sheet(wb.active, rows, UPLOAD)
     path = OUTPUT / f"e그린우편_올릴파일_{label}.xlsx"
-    wb.save(path)
+    path = store.save_book(wb, path)
+    store.save_json(UPLOADED, {"묶음": label, "명단": [{k: r[k] for k in ("받는분", "전화번호")} for r in rows]})
     return path, rows[0]["동봉 PDF"], len(rows)
 
 

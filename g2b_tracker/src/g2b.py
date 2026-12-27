@@ -84,8 +84,12 @@ def call(base_key, op, params, page=1, rows=None):
         try:
             r = requests.get(url, params=q, timeout=40)
             text = r.text.strip()
-            if text.startswith("<"):
+            if text.startswith("<") and r.status_code < 500:
                 raise ApiError(_xml_error(text))
+            if r.status_code >= 500 and attempt < 2:  # 서버가 잠깐 바쁨
+                last = f"HTTP {r.status_code}"
+                time.sleep(2 * (attempt + 1))
+                continue
             if r.status_code != 200:
                 raise ApiError(f"HTTP {r.status_code} {text[:150]}")
             return _items(r.json())
@@ -95,7 +99,7 @@ def call(base_key, op, params, page=1, rows=None):
         except (requests.RequestException, ValueError) as e:
             last = e
             time.sleep(2 * (attempt + 1))
-    raise ApiError(f"연결 실패: {last}")
+    raise ApiError("연결 실패: " + re.sub(r"(serviceKey=)[^&\s]+", r"\1(숨김)", str(last)))
 
 
 MIN_WINDOW = timedelta(hours=6)   # 07(입력범위 초과)이 나면 이 크기까지 반씩 줄여 본다
@@ -331,7 +335,7 @@ def collect_contracts(start, end, keywords=None):
         for extra, kw in jobs:
             try:
                 got = fetch_range("contract", op, start, end, extra=extra, with_time=with_time,
-                                  window_days=30 if keywords else 7, date_keys=keys)
+                                  window_days=6, date_keys=keys)  # 이 서비스는 7일 넘는 기간을 거절(07)한다 → 처음부터 6일씩
                 for it in got:
                     it["_kind"], it["_kw"] = kind, kw
                 rows += got

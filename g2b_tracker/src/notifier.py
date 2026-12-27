@@ -5,7 +5,10 @@ import logging
 import time
 import urllib.request
 
-from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+import store
+from config import LOGS, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+
+PENDING = LOGS / "pending_notify.json"  # 못 보낸 알림: 다음 알림 때 먼저 다시 보낸다
 
 log = logging.getLogger(__name__)
 
@@ -20,14 +23,21 @@ def _post(text):
 def notify(text):
     if not (TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID) or not text:
         return
-    for i in range(0, len(text), 3900):
-        part = text[i:i + 3900]
+    waiting = store.load_json(PENDING, [])[0]
+    failed = []
+    for part in waiting + [text[i:i + 3900] for i in range(0, len(text), 3900)]:
+        if failed:  # 연결이 안 되는 중이면 나머지도 다음에
+            failed.append(part)
+            continue
         for attempt in range(3):
             try:
                 _post(part)
                 break
             except Exception as e:  # 알림이 실패해도 프로그램은 계속
                 if attempt == 2:
-                    log.warning("텔레그램 알림 실패(3번 시도): %s", e)
+                    log.warning("텔레그램 알림 실패(3번 시도, 다음에 다시): %s", e)
+                    failed.append(part)
                 else:
                     time.sleep(3 * (attempt + 1))
+    if failed or waiting:
+        store.save_json(PENDING, failed[-20:])

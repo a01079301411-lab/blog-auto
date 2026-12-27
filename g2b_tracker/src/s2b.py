@@ -18,6 +18,27 @@ DAEGYEONG = ("대구", "경북", "경상북도", "경산", "칠곡", "고령", "
              "경주", "안동", "상주", "문경", "영주", "청도", "의성", "예천", "봉화", "울진", "영덕", "청송", "영양", "울릉")
 
 
+AMBIGUOUS = ("영양", "고령", "상주", "성주", "의성")  # 제목에선 '영양교사'·'고령자' 같은 다른 뜻일 수 있음
+
+
+def _local_schools():
+    """대구·경북 학교 이름 (나이스 목록). 이름에 지역이 없는 학교를 알아보기 위해."""
+    import json
+    from config import DATA
+    try:
+        return {re.sub(r"\s", "", s["학교명"]) for s in json.loads((DATA / "schools.json").read_text(encoding="utf-8"))}
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+def region(org, title, schools):
+    """'대구경북' / '대구경북(이름일치)' (다른 지역에 같은 이름 학교가 있을 수 있음) / '타지역'."""
+    if any(x in org for x in DAEGYEONG) or any(x in title for x in DAEGYEONG if x not in AMBIGUOUS):
+        return "대구경북"
+    name = re.sub(r"\s", "", org)  # 나이스엔 '대구효신초등학교', 학교장터엔 '효신초등학교' 처럼 적히기도 한다
+    return "대구경북(이름일치)" if name and (name in schools or "대구" + name in schools) else "타지역"
+
+
 def _clean(s):
     return re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", " ", s or ""))).strip()
 
@@ -124,8 +145,9 @@ def collect(days=3):
             errors.append(f"학교장터 '{kw}': {last} (내일 자동으로 다시 시도)")
     today = end.strftime("%Y-%m-%d %H:%M")
     rows = [r for r in found.values() if not r["마감일"] or r["마감일"] >= today[:len(r["마감일"])]]
+    schools = _local_schools()
     for r in rows:
-        r["대경"] = any(x in r["기관"] + r["제목"] for x in DAEGYEONG)
+        r["지역"] = region(r["기관"], r["제목"], schools)
     return rows, errors
 
 
@@ -138,12 +160,13 @@ def to_recs(rows):
     """브리핑·엑셀용 레코드로 변환 (나라장터 레코드와 같은 열)."""
     out = []
     for r in rows:
-        hot = r["대경"]
-        out.append({"등급": "즉시" if hot else "추적", "점수": 90 if hot else 50, "출처": "학교장터", "제목": r["제목"],
+        hot = r["지역"] != "타지역"
+        same_name = r["지역"] == "대구경북(이름일치)"
+        out.append({"등급": "즉시" if hot else "추적", "점수": 70 if same_name else 90 if hot else 50, "출처": "학교장터", "제목": r["제목"],
                     "수요기관": r["기관"], "공고기관": r["기관"], "마감일": r["마감일"], "공고일": r["공고일"],
-                    "링크": link(r["번호"]), "번호": r["번호"], "지역": "대구경북" if hot else "타지역",
+                    "링크": link(r["번호"]), "번호": r["번호"], "지역": r["지역"],
                     "구분": r["구분"], "계약방법": r["계약"], "담당자": "", "담당전화": "", "담당메일": "",
                     "낙찰업체": "", "낙찰업체전화": "", "참가업종": "", "참가가능지역": "",
-                    "다음행동": f"학교장터 로그인 → 견적요청 번호 {r['번호']} 검색 → 견적서 제출 (필요하면 행정실에 현장 확인 전화)",
+                    "다음행동": ("대구·경북에 같은 이름 학교 있음 → 지역부터 확인 · " if same_name else "") + f"학교장터 로그인 → 견적요청 번호 {r['번호']} 검색 → 견적서 제출 (필요하면 행정실에 현장 확인 전화)",
                     "_key": f"s2b:{r['번호']}", "_dupkeys": []})
     return out

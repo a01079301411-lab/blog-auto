@@ -21,6 +21,11 @@ import g2b  # noqa: E402
 import notifier  # noqa: E402
 import report  # noqa: E402
 import rules as R  # noqa: E402
+import store  # noqa: E402
+
+for _s in (sys.stdout, sys.stderr):  # 자동 실행 로그(cp949)에 이모지를 못 써서 멈추는 일 방지
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(errors="replace")
 
 SEEN = config.DATA / "seen.json"
 
@@ -36,10 +41,39 @@ def setup_log(quiet):
 
 
 def load_seen():
+    return set(store.load_json(SEEN, [])[0])
+
+
+STATE = config.DATA / "state.json"
+
+
+def lookback_days():
+    """마지막으로 끝까지 받은 날부터 오늘까지 빠짐없이 (PC 가 며칠 꺼져 있었어도). 최대 30일."""
+    from datetime import date, datetime
+    state = store.load_json(STATE, {})[0]
     try:
-        return set(json.loads(SEEN.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return set()
+        last = date.fromisoformat(state["last_daily"])
+    except (KeyError, ValueError):
+        last = datetime.fromtimestamp(SEEN.stat().st_mtime).date() if SEEN.exists() else date.today()
+    return min(30, max(config.LOOKBACK_DAYS, (date.today() - last).days + 1))
+
+
+def mark_daily_done():
+    state = store.load_json(STATE, {})[0]
+    state["last_daily"] = R.today()
+    store.save_json(STATE, state)
+
+
+def find_new(recs, seen):
+    """새로 뜬 것. 발주계획·사전규격 때 이미 본 사업이라도 실제 입찰공고가 처음 뜨면 새 것으로 알린다."""
+    new = set()
+    for r in recs:
+        keys = {r["_key"], *r.get("_dupkeys", [])}
+        if r.get("출처") == "입찰공고":
+            keys = {k for k in keys if k.startswith("bid:")}
+        if not keys & seen:
+            new.add(r["_key"])
+    return new
 
 
 LIC_CACHE = config.DATA / "license_cache.json"
@@ -104,7 +138,7 @@ def filter_license(items, days, rules):
                 cache[rkey] = g2b.regions_for(no, od)
             except g2b.ApiError as e:
                 logging.warning("참가가능지역 %s 실패: %s", rkey, e)
-                cache[rkey] = None
+                cache[rkey] = None  # 이번만: 아래에서 저장하지 않으므로 다음에 다시 물어본다
         rg = cache[rkey]
         names = " · ".join(rg or [])
         rec = R.normalize(it)
@@ -122,9 +156,9 @@ def filter_license(items, days, rules):
             out_of_area += 1
             continue
         it["_eligible_rgn"] = home or ("대구경북(참가지역)" if local_rg else "전국 공고")
-        it["_rgn_names"] = names or "제한 없음"
+        it["_rgn_names"] = names or ("확인 실패(공고문 확인)" if rg is None else "제한 없음")
         ok.append(it)
-    LIC_CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    store.save_json(LIC_CACHE, {k: v for k, v in cache.items() if v is not None})
     n7605 = sum(1 for it in keep if it.get("_license_ok"))
     note = (f"업종 필터({name}/{code}): 전국 입찰공고 {len(bids)}건 중 7605 업종 {n7605}건 + 대구·경북 이사·이전 공고 "
             f"{len(keep) - n7605}건 → 경북 업체(우리) 참가 가능 {len(ok)}건 (그중 대구 한정 {daegu_n}건은 수의 문의용으로 표시 · 다른 시·도로 묶인 {out_of_area}건 제외)"
@@ -200,14 +234,16 @@ def backfill_contracts(rules, months=36, step=6):
             moves, e = contract_moves(start, end, rules)
         except g2b.ApiError as ex:
             moves, e = [], [str(ex)]
-        if any("LIMITED" in x.upper() or "429" in x for x in e):
+        if e:  # 한도 초과든 연결 실패든 일부라도 못 받았으면 이 구간은 다음에 다시 (빠진 채로 넘어가지 않게)
             errs += e
-            break  # 이 구간은 다음에 다시
+            contacts.update(moves, move_contract=True)
+            new += prospects.update_contracts(moves)
+            break
         contacts.update(moves, move_contract=True)
         new += prospects.update_contracts(moves)
         st["done"] = min(st["done"] + step, months)
         st["날짜"] = R.today()
-        BACKFILL.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        store.save_json(BACKFILL, st)
         print(f"  지난 계약 {st['done']}개월치 받음 (이 구간 이사·이전 계약 {len(moves)}건)")
     return new, st["done"], errs
 
@@ -239,7 +275,7 @@ def contract_report():
     _sheet(wb.create_sheet("우편 준비됨"), ready, ["묶음", "받는분", "기본주소", "전화번호", "주소확인"])
     _sheet(wb.create_sheet("주소필요"), need, ["받는분", "전화번호", "지역"])
     path = config.OUTPUT / f"계약기관_목록_{R.today()}.xlsx"
-    wb.save(path)
+    path = store.save_book(wb, path)
     days = sorted(v.get("계약일", "") for v in pros if v.get("계약일"))
     span = f"{days[0]}~{days[-1]}" if days else "-"
     text = (f"계약기관 {len(pros)}곳 ({', '.join(f'{k} {n}' for k, n in by.items())}) · 계약일 {span}\n"
@@ -257,7 +293,7 @@ def run_daily():
     rules = R.load_rules()
     seen = load_seen()
     first_run = not seen
-    days = 30 if first_run else config.LOOKBACK_DAYS
+    days = 30 if first_run else lookback_days()
     print(f"나라장터 최근 {days}일치를 훑는 중... (처음엔 몇 분 걸려요)")
     items, errors = g2b.collect_daily(days)
     if config.LICENSE_CODE:
@@ -280,7 +316,7 @@ def run_daily():
         errors += cerr
     except g2b.ApiError as e:
         errors.append(f"계약정보: {e}")
-    new_keys = {r["_key"] for r in recs if not (set(r.get("_dupkeys", [])) & seen)} - seen
+    new_keys = find_new(recs, seen)
     for r in recs:
         r["신규"] = "NEW" if r["_key"] in new_keys else ""
     day = R.today()
@@ -288,7 +324,8 @@ def run_daily():
     md = report.write_brief(recs, errors, day, new_keys)
     page = report.write_html(recs, errors, day, new_keys, moves)
     db = report.ensure_sales_db()
-    added, total = contacts.update([r for r in recs if r["등급"] != "마감" and r["출처"] != "학교장터"])
+    added, total = contacts.update([r for r in recs if r["등급"] != "마감" and r["출처"] != "학교장터"
+                                    and r["지역"] not in ("전국 공고", "타지역")])
     a2, total = contacts.update(moves, move_contract=True)
     added += a2
     try:
@@ -299,7 +336,7 @@ def run_daily():
         logging.warning("메일 발송 건너뜀: %s", e)
     cpath, cn = calllist.write()
     all_keys = {r["_key"] for r in recs} | {k for r in recs for k in r.get("_dupkeys", [])}
-    SEEN.write_text(json.dumps(sorted(seen | all_keys), ensure_ascii=False), encoding="utf-8")
+    store.save_json(SEEN, sorted(seen | all_keys))
 
     hot = [r for r in recs if r["_key"] in new_keys and r["등급"] != "마감" and r["점수"] >= config.ALERT_MIN_SCORE]
     closed = sum(1 for r in recs if r["등급"] == "마감")
@@ -331,7 +368,7 @@ def run_daily():
             pro_new += b_new
             rep, _ = contract_report()
             msg.append(f"\n📚 지난 3년 이사 계약 기관 받는 중: {b_done}/36개월 완료, 새로 {b_new}곳"
-                       + (" (오늘 조회 한도 → 내일 이어서)" if b_err else "") + f"\n  {rep}")
+                       + (" (조회 한도·연결 실패 → 내일 이어서)" if b_err else "") + f"\n  {rep}")
     except Exception as e:
         logging.warning("계약 기관 편지 건너뜀: %s", e)
     try:  # 이전 예정 기관 (발주계획·공사 공고가 뜬 대구·경북 기관) 쌓기 → 우편 '이전예정' 묶음으로 맨 먼저
@@ -355,7 +392,9 @@ def run_daily():
         msg.append(f"\n⚠ 조회 실패 {len(errors)}건 → 1_연결점검.bat 실행")
     if first_run:
         msg.append("\n(첫 실행이라 최근 30일치 전체를 '새로 뜬 것'으로 셌어요. 내일부터는 진짜 새 공고만 와요.)")
-    SEEN.write_text(json.dumps(sorted(seen | all_keys), ensure_ascii=False), encoding="utf-8")
+    store.save_json(SEEN, sorted(seen | all_keys))
+    if not any(e.startswith("getBidPblanc") for e in errors):  # 입찰공고를 다 받았을 때만 '여기까지 봤음'
+        mark_daily_done()
     notifier.notify("\n".join(msg))
     print("\n".join(msg))
     if not QUIET:  # 직접 실행하면 브라우저로 바로 열기
@@ -529,6 +568,7 @@ def main():
             import dm
             import libraries
             libraries.load()  # 도서관은 금방 받아짐 (승인 직후에도 바로 반영)
+            (config.OUTPUT / "_다음묶음.txt").unlink(missing_ok=True)  # 지난번 묶음이 남아 잘못 열리지 않게
             label = dm.next_label() if a.dmfile == "auto" else a.dmfile
             path, pdf, n = dm.upload_file(label) if label else (None, "", 0)
             if not path:
@@ -565,7 +605,7 @@ def main():
             b_new, b_done, b_err = backfill_contracts(R.load_rules(), months=a.contracts)
             dm.write()
             rep, path = contract_report()
-            print(f"\n새로 {b_new}곳 · {b_done}/{a.contracts}개월 완료" + (" (조회 한도 → 내일 자동으로 이어서)" if b_err else ""))
+            print(f"\n새로 {b_new}곳 · {b_done}/{a.contracts}개월 완료" + (f" (조회 한도·연결 실패 → 내일 자동으로 이어서: {b_err[0][:80]})" if b_err else ""))
             print(rep)
             notifier.notify(f"[계약기관 편지 대상]\n{rep}")
             if not QUIET:

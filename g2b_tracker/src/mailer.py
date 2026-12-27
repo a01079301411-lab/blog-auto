@@ -9,7 +9,7 @@
 기록: data/sent.json  {주소: {기관, 발송일, 이력: [{날짜, 종류}], 수신거부}}
 .env: NAVER_ID, NAVER_APP_PW, (선택) MAIL_DAILY_LIMIT=150
 """
-import json
+import csv
 import mimetypes
 import os
 import re
@@ -20,11 +20,13 @@ from email.header import Header
 from email.message import EmailMessage
 from email.utils import formataddr
 
-from config import DATA, ROOT
+import store
+from config import DATA, LOGS, ROOT
 
 SENT = DATA / "sent.json"
 FIRST = ROOT / "docs" / "이메일_공통문구.md"
 QUARTER = ROOT / "docs" / "이메일_분기소식.md"
+MAIL_LOG = LOGS / "mail_log.csv"
 BROCHURE = ROOT / "docs" / "소개서" / "로젠이사_기관이전_제안서.pdf"
 ATTACH_DIR = ROOT / "첨부"
 YES = {"y", "yes", "예", "o", "보내기", "발송", "1", "true"}
@@ -39,14 +41,76 @@ IMAP_HOST = "imap.naver.com"
 
 # ---------- 기록 ----------
 def load_sent():
-    try:
-        return json.loads(SENT.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    """보낸 기록. 없어졌거나 깨졌으면 백업 + 발송 로그로 되살린다. 되살릴 수 없으면 BrokenFile → 발송하지 않음 (중복 방지)."""
+    sent, restored = store.load_json(SENT, {}, strict=True, recover_missing=True)
+    if restored or not SENT.exists():
+        if _merge_log(sent) or restored:
+            save_sent(sent)
+    return sent
+
+
+def _merge_log(sent):
+    """백업 뒤에 보낸 것까지 logs/mail_log.csv 에서 채운다. 반환: 채운 건수."""
+    n = 0
+    if not MAIL_LOG.exists():
+        return 0
+    for r in csv.DictReader(MAIL_LOG.read_text(encoding="utf-8-sig").replace("\ufeff", "").splitlines()):
+        mail, kind, day = (r.get("이메일") or "").strip().lower(), r.get("종류") or "", r.get("날짜") or ""
+        if not mail or kind == "시험":
+            continue
+        info = sent.setdefault(mail, {"기관": r.get("기관") or "", "발송일": "", "이력": []})
+        if any(h.get("날짜") == day and h.get("종류") == kind for h in info.setdefault("이력", [])):
+            continue
+        info["이력"].append({"날짜": day, "종류": kind})
+        if kind == "첫 메일" and not info.get("발송일"):
+            info["발송일"] = day
+        n += 1
+    return n
 
 
 def save_sent(sent):
-    SENT.write_text(json.dumps(sent, ensure_ascii=False, indent=1), encoding="utf-8")
+    store.save_json(SENT, sent, indent=1)
+
+
+class _Lock:
+    """메일 발송은 한 번에 하나만 (아침 추적과 30분 발송이 겹쳐 두 번 보내는 일 방지). 프로그램이 끝나면 저절로 풀린다."""
+    def __enter__(self):
+        self.fh = open(LOGS / "mail.lock", "a+b")
+        try:
+            import msvcrt
+            self.fh.seek(0)
+            msvcrt.locking(self.fh.fileno(), msvcrt.LK_NBLCK, 1)
+        except ImportError:  # 윈도가 아니면 잠그지 않음
+            pass
+        except OSError:
+            self.fh.close()
+            return False
+        return True
+
+    def __exit__(self, *a):
+        self.fh.close()
+
+
+def _excel_optouts():
+    """영업DB 콜리스트 '통화결과'에 직접 적은 '수신거부'도 발송에서 뺀다."""
+    from openpyxl import load_workbook
+    path, out = ROOT / "영업DB.xlsx", set()
+    if not path.exists():
+        return out
+    try:
+        wb = load_workbook(path, read_only=True)
+        if "콜리스트" in wb.sheetnames:
+            rows = wb["콜리스트"].iter_rows(values_only=True)
+            hdr = list(next(rows, ()))
+            if "통화결과" in hdr and "이메일" in hdr:
+                a, b = hdr.index("통화결과"), hdr.index("이메일")
+                for r in rows:
+                    if "수신거부" in str(r[a] or "") and "일부" not in str(r[a]):
+                        out |= {m.strip().lower() for m in str(r[b] or "").split(",") if "@" in m}
+        wb.close()
+    except Exception as e:
+        print(f"영업DB 의 수신거부 표시를 읽지 못했어요: {e}")
+    return out
 
 
 def _last_date(info):
@@ -180,12 +244,12 @@ def _send(batch, on_sent):
                         s.send_message(m)
                     except smtplib.SMTPRecipientsRefused:
                         print(f"  ✕ 주소 거부(없는 주소일 수 있음): {t['이메일']}")
-                        on_sent(dict(t, 종류="주소거부"))
                         i += 1
+                        on_sent(dict(t, 종류="주소거부"))
                         continue
                     done.append(t)
-                    on_sent(t)
                     i += 1
+                    on_sent(t)
                     time.sleep(GAP_SECONDS)
         except smtplib.SMTPAuthenticationError:
             raise
@@ -204,11 +268,21 @@ def _sent_today(sent):
 
 
 def run(test=False):
+    with _Lock() as mine:
+        if not mine:
+            print("다른 창에서 메일을 보내는 중이라 이번엔 건너뜁니다.")
+            return 0
+        return _run(test)
+
+
+def _run(test=False):
     import notifier
     uid, pw, sender = _account()
     sent = load_sent()
     contacts = _contacts()
     apply_optouts(sent, contacts)
+    for mail in _excel_optouts():
+        sent.setdefault(mail, {"기관": "", "발송일": "", "이력": []})["수신거부"] = True
     limit = int(os.getenv("MAIL_DAILY_LIMIT") or 150)
     room = max(0, limit - _sent_today(sent))
 
@@ -234,22 +308,31 @@ def run(test=False):
         return 0
 
     batch = [(dict(t, 종류=k), build(t["이메일"], t["기관"], s_, b_, f, sender)) for t, k, s_, b_, f in jobs]
-    log_path = ROOT / "logs" / "mail_log.csv"
+    save_sent(sent)  # 기록할 수 없는 상태면 여기서 멈춘다 (보내고 기록 못 하는 일 방지)
 
     def on_sent(t):
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
-        new_file = not log_path.exists()
-        with log_path.open("a", encoding="utf-8-sig") as fh:
-            if new_file:
-                fh.write("날짜,종류,기관,이메일\n")
-            fh.write(f"{now},{t['종류']},{t['기관']},{t['이메일']}\n")
-        if test:
-            return
+        if not test:
+            record(t, now)
+        try:
+            new_file = not MAIL_LOG.exists()
+            with MAIL_LOG.open("a", encoding="utf-8-sig" if new_file else "utf-8", newline="") as fh:
+                w = csv.writer(fh)
+                if new_file:
+                    w.writerow(["날짜", "종류", "기관", "이메일"])
+                w.writerow([now, t["종류"], t["기관"], t["이메일"]])
+        except OSError as e:  # 엑셀로 열어 둔 경우. 진짜 기록(sent.json)은 이미 저장됨
+            print(f"  mail_log.csv 에 못 적었어요 (엑셀에서 닫아 주세요): {e}")
+
+    def record(t, now):
         info = sent.setdefault(t["이메일"], {"기관": t["기관"], "발송일": "", "이력": []})
         info.setdefault("이력", []).append({"날짜": now, "종류": t["종류"]})
         if t["종류"] == "첫 메일":
             info["발송일"], info["기관"] = now, t["기관"] or info.get("기관", "")
-        save_sent(sent)  # 한 통마다 바로 저장 → 중간에 멈춰도 중복 발송 없음
+        try:
+            save_sent(sent)  # 한 통마다 바로 저장 → 중간에 멈춰도 중복 발송 없음
+        except OSError as e:  # OSError 그대로 두면 '네이버가 막음'으로 오해해 다시 보낸다
+            raise RuntimeError(f"보낸 기록을 저장하지 못해 발송을 멈췄어요: {e}") from e
 
     try:
         done, left, reason = _send(batch, on_sent)

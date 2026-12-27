@@ -93,12 +93,6 @@ def restore_if_missing():
     return fixed
 
 
-if __name__ == "__main__":
-    restore_if_missing()
-    backup(force=True)
-    print("백업 위치:", " / ".join(str(h) for h in homes()))
-
-
 def _marker():
     h = homes()
     return h[-1] / "진짜폴더.txt" if len(h) > 1 else None
@@ -146,3 +140,9 @@ def real_root():
         except OSError:
             continue
     return None
+
+
+if __name__ == "__main__":
+    restore_if_missing()
+    backup(force=True)
+    print("백업 위치:", " / ".join(str(h) for h in homes()))

@@ -8,6 +8,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from config import DATA, OUTPUT, ROOT
+from store import save_book
 
 COLS = ["신규", "등급", "점수", "출처", "구분", "지역", "링크", "제목", "수요기관", "공고기관", "공고일", "마감일", "금액",
         "계약방법", "참가업종", "참가가능지역", "담당자", "담당전화", "담당메일", "낙찰업체", "낙찰업체전화", "낙찰업체대표", "이유", "다음행동", "번호"]
@@ -58,7 +59,7 @@ def write_daily(recs, errors, day, moves=()):
         for x in errors:
             e.append([x])
     path = OUTPUT / f"나라장터_{day}.xlsx"
-    wb.save(path)
+    path = save_book(wb, path)
     return path
 
 
@@ -264,7 +265,7 @@ def write_history(recs, day):
                 "낙찰업체", "계약업체", "계약방법", "담당부서", "담당자", "담당전화", "담당메일", "번호", "링크"]
     _sheet(wb.create_sheet("공고원본"), sorted(recs, key=lambda r: r["공고일"], reverse=True), raw_cols)
     path = OUTPUT / f"이사발주기관_{day}.xlsx"
-    wb.save(path)
+    path = save_book(wb, path)
     return path, summary
 
 
@@ -286,5 +287,5 @@ def ensure_sales_db():
     _sheet(log, [], ["날짜", "기관", "담당자", "방법(전화/메일/방문/공문)", "내용", "결과", "다음연락일", "다음행동"])
     kpi = wb.create_sheet("주간KPI")
     _sheet(kpi, [], ["주(월요일)", "신호 검토(목표15)", "고적합(3~5)", "담당자 연결(5)", "소개서 발송(3)", "실사(1)", "견적", "수주", "수주금액", "메모"])
-    wb.save(path)
+    path = save_book(wb, path)
     return path
