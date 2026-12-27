@@ -85,6 +85,16 @@ def _unsent_base(cache_only):
     return out
 
 
+def _person(n):
+    """담당자 칸이 진짜 사람 이름일 때만 (예: '행정실', '계약담당', '금오초', 학교명은 제외)."""
+    import re
+    n = (n or "").strip()
+    if not re.fullmatch(r"[가-힣]{2,4}", n):
+        return False
+    return not any(w in n for w in ("행정", "담당", "실장", "학교", "계약", "주무관", "팀장", "과장", "총무")) \
+        and not n.endswith(("초", "중", "고"))
+
+
 def build(cache_only=False):
     """주소록 행 목록. 주소가 없는 기관은 '주소필요' 묶음으로."""
     emailed = _emailed_names()
@@ -137,7 +147,7 @@ def build(cache_only=False):
             sent_pro.add(n)
         elif lb.startswith("계약기관"):
             sent_con[n] = max(sent_con.get(n, ""), r.get("발송일", ""))
-    pro_rows = []
+    pro_rows, seen_pp = [], set()
     for p, row in prospects.match(rows + _unsent_base(cache_only), exclude):
         con = p.get("종류") == "계약"
         g = "계약기관" if con else "이전예정"
@@ -157,8 +167,12 @@ def build(cache_only=False):
         rows = [r for r in rows if not (r["기본주소"] == row["기본주소"] and (
             _name(r["받는분"]) == base or (r["그룹"] == "기관" and not row["상세주소"])))]
         who = row["받는분"]
-        if con and p.get("담당") and "*" not in p["담당"]:
-            who = f'{who} {p["담당"]} 님'
+        if con and _person(p.get("담당")):
+            who = f'{who} {p["담당"].strip()} 님'
+        same = (row["기본주소"], row.get("상세주소", ""), (p.get("담당") or "").strip())
+        if same[2] and same in seen_pp:
+            continue  # 한 건물·같은 담당자(중·고 같이 쓰는 행정실 등)는 한 통만
+        seen_pp.add(same)
         pro_rows.append(dict(row, 받는분=who, 그룹=g, 구분=g,
                              주소확인=f'{row["주소확인"]} · {p.get("계약일", "")} {p["사업"][:40]}'))
     rows = pro_rows + rows
