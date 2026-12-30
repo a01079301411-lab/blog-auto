@@ -371,6 +371,28 @@ def run_daily():
                        + (" (조회 한도·연결 실패 → 내일 이어서)" if b_err else "") + f"\n  {rep}")
     except Exception as e:
         logging.warning("계약 기관 편지 건너뜀: %s", e)
+    try:  # 건물 공사 계약(리모델링·환경개선·석면 등) → 준공 전 이사 대상 + 준공 45일 전 전화 알림 + 원도급사
+        import projects
+        p_msg, p_pro, p_err = projects.run(rules, days)
+        msg += p_msg
+        pro_new += p_pro
+        if p_err:
+            logging.warning("공사 계약 조회 일부 실패: %s", p_err[:3])
+    except Exception as e:
+        logging.warning("공사 계약 추적 건너뜀: %s", e)
+    try:  # 이전·공사 계획 기사 (구글 뉴스, 하루 한 번)
+        import news
+        msg += news.run()
+    except Exception as e:
+        logging.warning("뉴스 감시 건너뜀: %s", e)
+    try:  # 지자체 예산의 청사 이전·리모델링 사업 (지방재정365, 한 달에 한 번, LOFIN_KEY 있을 때)
+        import budget
+        b_msg, b_err = budget.scan()
+        msg += b_msg
+        if b_err:
+            msg.append(f"\n⚠ 예산(지방재정365) 조회 문제: {b_err[0]}")
+    except Exception as e:
+        logging.warning("예산 감시 건너뜀: %s", e)
     try:  # 이전 예정 기관 (발주계획·공사 공고가 뜬 대구·경북 기관) 쌓기 → 우편 '이전예정' 묶음으로 맨 먼저
         import prospects
         p_new = prospects.update(recs)
@@ -525,6 +547,7 @@ def main():
     ap.add_argument("--history", type=int)
     ap.add_argument("--contracts", type=int)
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--budget", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--calllist", action="store_true")
@@ -610,6 +633,14 @@ def main():
             notifier.notify(f"[계약기관 편지 대상]\n{rep}")
             if not QUIET:
                 os.startfile(path) if hasattr(os, "startfile") else None
+        elif a.budget:
+            import budget
+            b_msg, b_err = budget.scan(force=True)
+            print("\n".join(b_msg) or "새로 잡힌 이전·리모델링 예산 사업이 없어요. (전체 목록: output\\예산_이전사업.xlsx)")
+            for e in b_err[:5]:
+                print("  ⚠", e)
+            if not os.getenv("LOFIN_KEY"):
+                print("LOFIN_KEY 가 없어요 → 19_예산키넣기.bat")
         elif a.report:
             rep, path = contract_report()
             print(rep)

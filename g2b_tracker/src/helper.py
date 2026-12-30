@@ -64,9 +64,33 @@ def dm():
             return
 
 
+def opengov():
+    """20_정보공개청구.bat: 청구 문안 복사 + 정보공개포털 + 기관 목록. 로그인·신청은 사람이."""
+    text = ROOT / "docs" / "정보공개청구" / "청구문안.txt"
+    orgs = ROOT / "docs" / "정보공개청구" / "보낼기관.txt"
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        f"Get-Content -Encoding UTF8 -LiteralPath '{text}' | Set-Clipboard"], check=True)
+        print("청구 문안을 클립보드에 복사했습니다.")
+    except (OSError, subprocess.CalledProcessError):
+        print(f"복사가 안 됐어요. {text} 를 열어 직접 복사해 주세요.")
+    webbrowser.open("https://www.open.go.kr/")
+    print(orgs.read_text(encoding="utf-8"))
+    print("""
+할 일:  1) 정보공개포털 로그인 (간편인증 가능)
+        2) 청구신청 → 청구기관 찾기에 위 기관 이름
+        3) 제목: 2027년 청사·시설 공사 및 이전 계획 목록
+           내용 칸에 Ctrl+V → 공개방법 '전자파일' → 신청
+        4) 답이 오면(보통 10일 안팎) 파일을 저한테 보내 주세요 → 기관별로 영업 대상에 넣습니다.
+""")
+    ask("끝나면 Enter : ")
+
+
 def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(errors="replace")
+    if "--opengov" in sys.argv:
+        return opengov()
     print("=" * 60)
     print("  알리기 도우미: 필요한 화면과 파일은 제가 다 열어 드립니다.")
     print("  대표님은 [로그인 / 결제 / 붙여넣기] 만 하시면 됩니다.")

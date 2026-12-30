@@ -21,6 +21,10 @@ data/dm_extra.csv
 data/license_cache.json
 data/prospects.json
 data/contract_backfill.json
+data/projects.json
+data/projects_backfill.json
+data/news_seen.json
+data/budget_seen.json
 data/hospitals.json
 data/libraries.json
 data/docu24_sent.csv

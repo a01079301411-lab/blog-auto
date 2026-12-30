@@ -321,11 +321,11 @@ def _contract_style():
     raise ApiError(f"계약정보서비스 조회 실패: {last}")
 
 
-def collect_contracts(start, end, keywords=None):
-    """계약 체결 내역 (수의계약 포함). keywords 가 있으면 계약명 검색, 없으면 기간 전체."""
+def collect_contracts(start, end, keywords=None, kinds=("용역", "물품")):
+    """계약 체결 내역 (수의계약 포함). keywords 가 있으면 계약명 검색, 없으면 기간 전체. kinds=("공사",) 면 공사 계약."""
     keys, with_time = _contract_style()
     rows, errors = [], []
-    for kind in ("용역", "물품"):
+    for kind in kinds:
         if keywords:
             op = OPS["contract_search"].format(k=KINDS[kind])
             jobs = [({"cntrctNm": kw}, kw) for kw in keywords]
