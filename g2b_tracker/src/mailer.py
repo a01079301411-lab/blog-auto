@@ -27,7 +27,7 @@ SENT = DATA / "sent.json"
 FIRST = ROOT / "docs" / "이메일_공통문구.md"
 QUARTER = ROOT / "docs" / "이메일_분기소식.md"
 MAIL_LOG = LOGS / "mail_log.csv"
-BROCHURE = ROOT / "docs" / "소개서" / "로젠이사_기관이전_제안서.pdf"
+BROCHURE = ROOT / "docs" / "소개서" / "THS_기관이전_제안서.pdf"
 ATTACH_DIR = ROOT / "첨부"
 YES = {"y", "yes", "예", "o", "보내기", "발송", "1", "true"}
 NO = {"n", "no", "수신거부", "거부", "x", "취소", "0", "false"}
@@ -157,7 +157,7 @@ def attachments(full=True):
 def build(to, org, subject, body, files, sender):
     msg = EmailMessage()
     msg["Subject"] = subject.replace("○○", org)
-    msg["From"] = formataddr((str(Header("로젠이사 서성민", "utf-8")), sender))
+    msg["From"] = formataddr((str(Header("THS 서성민", "utf-8")), sender))
     msg["To"] = to
     msg.set_content(body.replace("○○", org))
     for f in files:
@@ -363,7 +363,7 @@ def _run(test=False):
 
 
 def check_sent_box(days=3):
-    """네이버 보낸메일함(IMAP)에서 최근 N일 동안 로젠이사 제안서·소식 메일을 받은 주소를 읽어
+    """네이버 보낸메일함(IMAP)에서 최근 N일 동안 THS(예전 로젠이사) 제안서·소식 메일을 받은 주소를 읽어
     data/sent.json 에 '보냄'으로 기록한다 (중간에 멈춰 기록이 빠진 경우 복구용). 결과는 output/보낸메일_확인.csv."""
     import email
     import imaplib
@@ -389,7 +389,7 @@ def check_sent_box(days=3):
         typ, msg_data = im.fetch(num, "(BODY.PEEK[HEADER.FIELDS (TO SUBJECT DATE)])")
         msg = email.message_from_bytes(msg_data[0][1])
         subj = str(make_header(decode_header(msg.get("Subject", ""))))
-        if "로젠이사" not in subj:
+        if "로젠이사" not in subj and "THS" not in subj:
             continue
         for _, addr in getaddresses([msg.get("To", "")]):
             rows.append((msg.get("Date", ""), addr.lower(), subj))
@@ -409,7 +409,7 @@ def check_sent_box(days=3):
         for date, addr, subj in rows:
             fh.write(f"\"{date}\",{addr},\"{subj}\"\n")
     others = sorted({a for _, a, _ in rows if a != f"{uid}@naver.com"})
-    print(f"보낸메일함 최근 {days}일: 로젠이사 메일 {len(rows)}통, 받은 주소 {len(others)}곳 (새로 '보냄' 기록 {added}곳)")
+    print(f"보낸메일함 최근 {days}일: THS 메일 {len(rows)}통, 받은 주소 {len(others)}곳 (새로 '보냄' 기록 {added}곳)")
     for a in others:
         print("  ·", a)
     print(f"전체 목록: {out}")

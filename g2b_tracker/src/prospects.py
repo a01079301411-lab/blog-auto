@@ -33,7 +33,7 @@ def real_job(org, title):
     return _name(org) != "조달청" and not NOT_JOB.search(title or "")  # 조달청은 대신 계약해 준 곳이라 이사한 기관이 아님
 
 
-MINE = ("로젠", "티에이치에스")
+MINE = ("로젠", "티에이치에스", "THS")
 
 
 def update_contracts(moves):

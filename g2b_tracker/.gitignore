@@ -30,3 +30,4 @@ data/libraries.json
 data/docu24_sent.csv
 src/update_key.py
 *.xlsx
+docs/소개서/photos/
