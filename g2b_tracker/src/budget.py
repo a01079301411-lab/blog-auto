@@ -32,7 +32,16 @@ WANT = re.compile(r"청사.*(이전|신축|리모델링|증축|환경개선|개�
                   r"리모델링|공간재구조화|환경개선|재배치|임시청사|센터\s*(건립|신축|조성)|도서관\s*(건립|신축|리모델링)|"
                   r"복지관\s*(건립|신축|리모델링)|행정복지센터\s*(신축|건립|이전)|신청사")
 DROP = re.compile(r"하천|도로|상수도|하수|교량|산림|임도|농로|배수|저수지|어항|항만|주거환경|경관|가로|공원|축산|농업기반|"
-                  r"환경개선부담금|예치금|기금\s*(운용|적립|조성)|적립금|이자|상환|노후\s*주택|주택|빈집|슬레이트|간판|전통시장|시장\s*환경|관광지|해수욕장|생태")
+                  r"환경개선부담금|예치금|기금|적립금|이자|상환|노후\s*주택|주택|빈집|슬레이트|간판|전통시장|시장\s*환경|관광지|해수욕장|생태")
+
+
+# 기존 짐이 실제로 옮겨 가는 사업 (이사 일감) vs 새로 짓기만 하는 사업 (옮길 짐이 적음)
+MOVE = re.compile(r"이전|재배치|리모델링|환경개선|공간재구조화|임시청사|신청사|청사.*(신축|건립|증축)|"
+                  r"행정복지센터.*(신축|건립)|(보건소|소방서|파출소|지구대|도서관|복지관).*(신축|이전|증축)")
+
+
+def kind(name):
+    return "이사 일감(기존 짐 이동)" if MOVE.search(name or "") else "신축(옮길 짐 적음)"
 
 
 class _Legacy(HTTPAdapter):  # 정부 사이트가 옛 암호 방식을 써서 기본 설정이면 접속을 거부
@@ -159,7 +168,7 @@ def scan(force=False):
                      "시작 전·초기(집행 10% 미만)" if rate < 0.1 else
                      "진행 중" if rate < 0.7 else "거의 끝(집행 70%+)")
             found.append({"key": k, "기관": r.get("laf_hg_nm") or name, "사업": nm, "연도": r.get("fyr"),
-                          "예산": amt, "집행": spent, "집행률": f"{rate:.0%}", "단계": stage, "분야": r.get("fld_nm", ""),
+                          "예산": amt, "집행": spent, "집행률": f"{rate:.0%}", "단계": stage, "종류": kind(nm), "분야": r.get("fld_nm", ""),
                           "부문": r.get("part_nm", ""), "새로": k not in keys})
     if fyrs == [this] and not cur_rows and date.today().month == 1 and not errors:
         return [], []  # 1월 다시 확인: 올해 자료가 아직 없으면 조용히 (내일 또 확인)
@@ -178,10 +187,10 @@ def scan(force=False):
                            "cur_ok": month if cur_rows else ""})
     msg = []
     if new:
-        new.sort(key=lambda f: (rank.get(f["단계"].split(" · ")[0], 5), -f["예산"]))
+        new.sort(key=lambda f: (f["종류"] != "이사 일감(기존 짐 이동)", rank.get(f["단계"].split(" · ")[0], 5), -f["예산"]))
         msg.append(f"\n💰 예산에 잡힌 이전·리모델링 사업 {'(직접 조회: 전체) ' if force else '새로 '}{len(new)}건 (거의 끝난 사업은 뺌) → output/예산_이전사업.xlsx")
         for f in new[:8]:
-            msg.append(f'  · [{f["단계"]}] {f["기관"]} {f["사업"][:28]} {f["연도"]}년 {round(f["예산"] / 1e6):,}백만원 (집행 {f["집행률"]})')
+            msg.append(f'  · [{f["단계"][:6]}·{f["종류"][:5]}] {f["기관"]} {f["사업"][:28]} {f["연도"]}년 {round(f["예산"] / 1e6):,}백만원 (집행 {f["집행률"]})')
         msg.append("  → 기관 총무·회계과에 '이 사업 집기 이전·보관 견적 업체로 불러 주세요' 전화")
     if not cur_rows and date.today().month == 1:
         msg.append(f"  ({this}년 예산 자료는 아직 지방재정365에 안 올라왔어요 → 올라올 때까지 매일 다시 확인)")
@@ -196,10 +205,10 @@ def _excel(rows):
     wb = Workbook()
     wb.active.title = "이전·리모델링 예산"
     order = {"올해 새 예산": 0, "시작 전·초기(집행 10% 미만)": 1, "진행 중": 2}
-    rows = sorted(rows, key=lambda f: (order.get(f["단계"].split(" · ")[0], 9), -f["예산"]))
+    rows = sorted(rows, key=lambda f: (f["종류"] != "이사 일감(기존 짐 이동)", order.get(f["단계"].split(" · ")[0], 9), -f["예산"]))
     for f in rows:
         f["예산(백만원)"] = round(f["예산"] / 1e6, 1)
         f["집행(백만원)"] = round(f["집행"] / 1e6, 1)
         f["신규"] = "NEW" if f["새로"] else ""
-    _sheet(wb.active, rows, ["단계", "신규", "기관", "사업", "연도", "예산(백만원)", "집행(백만원)", "집행률", "분야", "부문"])
+    _sheet(wb.active, rows, ["종류", "단계", "신규", "기관", "사업", "연도", "예산(백만원)", "집행(백만원)", "집행률", "분야", "부문"])
     wb.save(OUTPUT / "예산_이전사업.xlsx")
