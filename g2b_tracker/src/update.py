@@ -84,7 +84,7 @@ def main():
         cur = target.read_bytes() if target.exists() else None
         if cur == data:
             continue
-        if cur is not None and rel in state and fp(cur) != state[rel]:  # 이 PC 에서 고친 파일(자료·프로그램)은 덮어쓰지 않는다
+        if rel.startswith("data/") and cur is not None and rel in state and fp(cur) != state[rel]:  # 이 PC 에서 고친 자료 파일만 그대로 (프로그램은 항상 최신으로)
             if fp(data) != state[rel]:  # 깃허브 쪽도 바뀌었을 때만 옆에 둔다
                 target.with_name(target.name + ".새버전").write_bytes(data)
             new_state[rel] = state[rel]
