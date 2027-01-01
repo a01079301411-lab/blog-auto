@@ -557,6 +557,7 @@ def main():
     ap.add_argument("--dm", action="store_true")
     ap.add_argument("--scan", type=int)
     ap.add_argument("--dmdone")
+    ap.add_argument("--dmundo", action="store_true")
     ap.add_argument("--s2b", type=int)
     ap.add_argument("--dmfile", nargs="?", const="auto")
     a = ap.parse_args()
@@ -599,6 +600,9 @@ def main():
             else:
                 (config.OUTPUT / "_다음묶음.txt").write_text(f"{label}\n{path}\n{pdf}\n{n}", encoding="utf-8")
                 print(f"이번에 보낼 묶음: {label} ({n}곳)\n  올릴 주소 파일: {path}\n  올릴 PDF: docs\\우편DM\\{pdf}")
+        elif a.dmundo:
+            import dm
+            dm.undo_last()
         elif a.dmdone:
             import dm
             dm.mark_sent(a.dmdone)

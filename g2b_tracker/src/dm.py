@@ -250,6 +250,28 @@ def mark_sent(label):
     print(f"{label} {len(rows)}곳을 '우편 발송'으로 기록했어요. 다음 주소록부터 빠집니다.")
 
 
+def undo_last():
+    """22_우편접수취소.bat: 인터넷우체국에서 접수를 취소했을 때, 마지막으로 기록한 묶음의 '발송' 기록을 지운다
+    → 다음 15번에서 그 묶음이 (새 편지로) 다시 나온다."""
+    path = DATA / "dm_sent.csv"
+    rows = _read(path)
+    if not rows:
+        print("지울 발송 기록이 없어요.")
+        return
+    last = (rows[-1].get("발송일"), rows[-1].get("차수"))
+    gone = [r for r in rows if (r.get("발송일"), r.get("차수")) == last]
+    print(f"마지막 기록: {last[0]} '{last[1]}' {len(gone)}곳  (예: {', '.join(r['받는분'] for r in gone[:3])} ...)")
+    if input("인터넷우체국에서 이 묶음 접수를 취소했으면 Y : ").strip().upper() != "Y":
+        print("그대로 뒀어요.")
+        return
+    keep = [r for r in rows if (r.get("발송일"), r.get("차수")) != last]
+    with path.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=["발송일", "차수", "받는분", "전화번호"], extrasaction="ignore")
+        w.writeheader()
+        w.writerows(keep)
+    print(f"'{last[1]}' {len(gone)}곳 발송 기록을 지웠어요. 이제 15번을 실행하면 새 편지(THS)로 다시 나옵니다.")
+
+
 def upload_file(label):
     """e-그린우편에 바로 올릴 엑셀 하나 (그 묶음만, 받는분·우편번호·주소·상세주소). 반환 (경로, 동봉 PDF 이름, 곳 수)."""
     from report import _sheet
