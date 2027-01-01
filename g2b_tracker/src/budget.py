@@ -173,13 +173,13 @@ def scan(force=False):
     if found:
         _excel(found)
     rank = {"올해 새 예산": 0, "시작 전·초기(집행 10% 미만)": 1, "진행 중": 2, "거의 끝(집행 70%+)": 9}
-    new = [f for f in found if f["새로"] and not f["단계"].startswith("거의 끝")]
+    new = [f for f in found if (f["새로"] or force) and not f["단계"].startswith("거의 끝")]
     store.save_json(SEEN, {"keys": sorted(keys | {f["key"] for f in found}), "month": month,
                            "cur_ok": month if cur_rows else ""})
     msg = []
     if new:
         new.sort(key=lambda f: (rank.get(f["단계"].split(" · ")[0], 5), -f["예산"]))
-        msg.append(f"\n💰 예산에 잡힌 이전·리모델링 사업 새로 {len(new)}건 (거의 끝난 사업은 뺌) → output/예산_이전사업.xlsx")
+        msg.append(f"\n💰 예산에 잡힌 이전·리모델링 사업 {'(직접 조회: 전체) ' if force else '새로 '}{len(new)}건 (거의 끝난 사업은 뺌) → output/예산_이전사업.xlsx")
         for f in new[:8]:
             msg.append(f'  · [{f["단계"]}] {f["기관"]} {f["사업"][:28]} {f["연도"]}년 {round(f["예산"] / 1e6):,}백만원 (집행 {f["집행률"]})')
         msg.append("  → 기관 총무·회계과에 '이 사업 집기 이전·보관 견적 업체로 불러 주세요' 전화")
