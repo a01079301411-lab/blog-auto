@@ -40,6 +40,28 @@ MOVE = re.compile(r"이전|재배치|리모델링|환경개선|공간재구조�
                   r"행정복지센터.*(신축|건립)|(보건소|소방서|파출소|지구대|도서관|복지관).*(신축|이전|증축)")
 
 
+def org_name(unit):
+    """'대구 중구' → '대구광역시 중구', '포항시' → '경상북도 포항시' (편지 주소 찾기용)."""
+    if unit in ("대구광역시", "경상북도"):
+        return unit
+    if unit.startswith("대구 "):
+        return "대구광역시 " + unit[3:]
+    return "경상북도 " + unit
+
+
+def to_prospects(found):
+    """이사 일감이 될 예산 사업의 지자체를 '이전예정' 편지 대상으로 (기관당 1통, 가장 큰 사업 기준)."""
+    import prospects
+    best = {}
+    for f in found:
+        if f["종류"].startswith("이사") and not f["단계"].startswith("거의 끝"):
+            if f["예산"] >= best.get(f["_unit"], {}).get("예산", -1):
+                best[f["_unit"]] = f
+    recs = [{"출처": "예산", "점수": 60, "지역": "대구" if u.startswith("대구") else "경북", "수요기관": org_name(u),
+             "제목": f'{f["사업"][:40]} ({f["연도"]}년 예산)', "이유": "이전 예산"} for u, f in best.items()]
+    return prospects.update(recs)
+
+
 def kind(name):
     return "이사 일감(기존 짐 이동)" if MOVE.search(name or "") else "신축(옮길 짐 적음)"
 
@@ -169,7 +191,7 @@ def scan(force=False):
                      "진행 중" if rate < 0.7 else "거의 끝(집행 70%+)")
             found.append({"key": k, "기관": r.get("laf_hg_nm") or name, "사업": nm, "연도": r.get("fyr"),
                           "예산": amt, "집행": spent, "집행률": f"{rate:.0%}", "단계": stage, "종류": kind(nm), "분야": r.get("fld_nm", ""),
-                          "부문": r.get("part_nm", ""), "새로": k not in keys})
+                          "부문": r.get("part_nm", ""), "새로": k not in keys, "_unit": name})
     if fyrs == [this] and not cur_rows and date.today().month == 1 and not errors:
         return [], []  # 1월 다시 확인: 올해 자료가 아직 없으면 조용히 (내일 또 확인)
     # 지난해 사업이 올해 예산에도 있으면 '계속 사업'
@@ -181,6 +203,11 @@ def scan(force=False):
         log.info("예산 자료 없음(코드 확인 필요): %s", ", ".join(empty))
     if found:
         _excel(found)
+    try:
+        pro = to_prospects(found)
+    except Exception as e:
+        log.warning("예산 → 편지 대상 건너뜀: %s", e)
+        pro = 0
     rank = {"올해 새 예산": 0, "시작 전·초기(집행 10% 미만)": 1, "진행 중": 2, "거의 끝(집행 70%+)": 9}
     new = [f for f in found if (f["새로"] or force) and not f["단계"].startswith("거의 끝")]
     store.save_json(SEEN, {"keys": sorted(keys | {f["key"] for f in found}), "month": month,
@@ -191,7 +218,8 @@ def scan(force=False):
         msg.append(f"\n💰 예산에 잡힌 이전·리모델링 사업 {'(직접 조회: 전체) ' if force else '새로 '}{len(new)}건 (거의 끝난 사업은 뺌) → output/예산_이전사업.xlsx")
         for f in new[:8]:
             msg.append(f'  · [{f["단계"][:6]}·{f["종류"][:5]}] {f["기관"]} {f["사업"][:28]} {f["연도"]}년 {round(f["예산"] / 1e6):,}백만원 (집행 {f["집행률"]})')
-        msg.append("  → 기관 총무·회계과에 '이 사업 집기 이전·보관 견적 업체로 불러 주세요' 전화")
+        msg.append("  → 기관 총무·회계과에 '이 사업 집기 이전·보관 견적 업체로 불러 주세요' 전화"
+                   + (f"\n  ✉ 이 중 {pro}곳(시·군·구)은 '이전예정' 편지 우편 준비됨 → 15_알리기_도우미.bat" if pro else ""))
     if not cur_rows and date.today().month == 1:
         msg.append(f"  ({this}년 예산 자료는 아직 지방재정365에 안 올라왔어요 → 올라올 때까지 매일 다시 확인)")
     if len(empty) == len(UNITS):

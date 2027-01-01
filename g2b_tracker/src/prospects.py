@@ -12,7 +12,7 @@ from config import DATA
 
 STORE = DATA / "prospects.json"
 KEEP_DAYS = 365
-SRC = ("발주계획", "사전규격", "입찰공고", "학교장터", "공사계약")
+SRC = ("발주계획", "사전규격", "입찰공고", "학교장터", "공사계약", "예산")
 
 
 def _name(n):

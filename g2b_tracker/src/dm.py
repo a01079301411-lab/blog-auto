@@ -10,6 +10,7 @@
 출력: output/우편DM_주소록_날짜.xlsx → 인터넷우체국 e-그린우편 수신자 업로드에 사용
 """
 import csv
+import re
 from datetime import datetime
 
 from openpyxl import Workbook
@@ -161,7 +162,7 @@ def build(cache_only=False):
             last = max((d for n, d in sent_con.items() if n.startswith(base)), default="")
             if last and p.get("계약일", "") <= last:
                 continue
-        elif base in sent_pro:
+        elif any(n.startswith(base) for n in sent_pro):
             continue
         # 같은 곳이 일반 묶음에도 있으면 빼서 두 통 가지 않게 (주소까지 같은 '기관' 행 포함, 단과대처럼 상세주소로 나뉜 곳은 별개)
         rows = [r for r in rows if not (r["기본주소"] == row["기본주소"] and (
@@ -169,6 +170,8 @@ def build(cache_only=False):
         who = row["받는분"]
         if con and _person(p.get("담당")):
             who = f'{who} {p["담당"].strip()} 님'
+        elif p.get("출처") == "예산":  # 어떤 사업 때문에 보내는지 봉투에서 바로 보이게
+            who = f'{who} ({re.sub(r"[<(].*", "", p["사업"])[:14].strip()} 담당자님)'
         same = (row["기본주소"], row.get("상세주소", ""), (p.get("담당") or "").strip())
         if same[2] and same in seen_pp:
             continue  # 한 건물·같은 담당자(중·고 같이 쓰는 행정실 등)는 한 통만
