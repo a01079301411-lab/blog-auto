@@ -123,23 +123,28 @@ def scan(force=False):
     key = (os.getenv("LOFIN_KEY") or "").strip()
     if not key:
         return [], []
-    seen, _ = store.load_json(SEEN, {"keys": [], "month": ""})
+    seen, _ = store.load_json(SEEN, {"keys": [], "month": "", "cur_ok": ""})
     month = date.today().strftime("%Y-%m")
-    if seen.get("month") == month and not force:
+    this = date.today().year
+    if seen.get("month") == month and seen.get("cur_ok") == month and not force:
         return [], []
     sess = _session()
-    fyrs = [date.today().year] if date.today().month > 1 else [date.today().year - 1, date.today().year]
+    # 1월엔 올해 예산 자료가 아직 안 올라왔을 수 있어 지난해 것도 본다. 올해 자료가 나올 때까지 매일 다시 확인.
+    fyrs = [this] if date.today().month > 1 or (seen.get("month") == month and not force) else [this - 1, this]
     keys = set(seen.get("keys", []))
-    found, errors, empty = [], [], []
+    found, errors, empty, cur_rows = [], [], [], 0
     for name, cd in UNITS.items():
         rows = []
         for fyr in fyrs:
             try:
-                rows += fetch_unit(sess, key, cd, fyr)
+                got = fetch_unit(sess, key, cd, fyr)
             except RuntimeError as e:
                 errors.append(f"{name} {fyr}: {e}")
                 if "ERROR-290" in str(e) or "ERROR-337" in str(e):  # 키 오류·한도면 더 해 봐야 소용없음
                     return [], errors
+                continue
+            rows += got
+            cur_rows += len(got) if fyr == this else 0
         if not rows:
             empty.append(name)
         for r in rows:
@@ -148,22 +153,38 @@ def scan(force=False):
                 continue
             k = f'{r.get("laf_cd", cd)}|{r.get("dbiz_cd") or nm}|{r.get("fyr")}'
             amt = int(float(r.get("bdg_cash_amt") or 0))
+            spent = int(float(r.get("ep_amt") or 0))
+            rate = spent / amt if amt else 0
+            stage = ("올해 새 예산" if str(r.get("fyr")) == str(this) else
+                     "시작 전·초기(집행 10% 미만)" if rate < 0.1 else
+                     "진행 중" if rate < 0.7 else "거의 끝(집행 70%+)")
             found.append({"key": k, "기관": r.get("laf_hg_nm") or name, "사업": nm, "연도": r.get("fyr"),
-                          "예산": amt, "집행": int(float(r.get("ep_amt") or 0)), "분야": r.get("fld_nm", ""),
+                          "예산": amt, "집행": spent, "집행률": f"{rate:.0%}", "단계": stage, "분야": r.get("fld_nm", ""),
                           "부문": r.get("part_nm", ""), "새로": k not in keys})
+    if fyrs == [this] and not cur_rows and date.today().month == 1 and not errors:
+        return [], []  # 1월 다시 확인: 올해 자료가 아직 없으면 조용히 (내일 또 확인)
+    # 지난해 사업이 올해 예산에도 있으면 '계속 사업'
+    cur_names = {(f["기관"], f["사업"]) for f in found if str(f["연도"]) == str(this)}
+    for f in found:
+        if str(f["연도"]) != str(this) and (f["기관"], f["사업"]) in cur_names:
+            f["단계"] += " · 올해도 예산 있음"
     if empty:
         log.info("예산 자료 없음(코드 확인 필요): %s", ", ".join(empty))
     if found:
         _excel(found)
-    new = [f for f in found if f["새로"]]
-    store.save_json(SEEN, {"keys": sorted(keys | {f["key"] for f in found}), "month": month})
+    rank = {"올해 새 예산": 0, "시작 전·초기(집행 10% 미만)": 1, "진행 중": 2, "거의 끝(집행 70%+)": 9}
+    new = [f for f in found if f["새로"] and not f["단계"].startswith("거의 끝")]
+    store.save_json(SEEN, {"keys": sorted(keys | {f["key"] for f in found}), "month": month,
+                           "cur_ok": month if cur_rows else ""})
     msg = []
     if new:
-        new.sort(key=lambda f: -f["예산"])
-        msg.append(f"\n💰 예산에 잡힌 이전·리모델링 사업 새로 {len(new)}건 (6~12개월 안에 이사 가능성) → output/예산_이전사업.xlsx")
+        new.sort(key=lambda f: (rank.get(f["단계"].split(" · ")[0], 5), -f["예산"]))
+        msg.append(f"\n💰 예산에 잡힌 이전·리모델링 사업 새로 {len(new)}건 (거의 끝난 사업은 뺌) → output/예산_이전사업.xlsx")
         for f in new[:8]:
-            msg.append(f'  · {f["기관"]} {f["사업"][:30]} {f["연도"]}년 {round(f["예산"] / 1e6):,}백만원')
+            msg.append(f'  · [{f["단계"]}] {f["기관"]} {f["사업"][:28]} {f["연도"]}년 {round(f["예산"] / 1e6):,}백만원 (집행 {f["집행률"]})')
         msg.append("  → 기관 총무·회계과에 '이 사업 집기 이전·보관 견적 업체로 불러 주세요' 전화")
+    if not cur_rows and date.today().month == 1:
+        msg.append(f"  ({this}년 예산 자료는 아직 지방재정365에 안 올라왔어요 → 올라올 때까지 매일 다시 확인)")
     if len(empty) == len(UNITS):
         errors.append("지방재정365: 모든 지역 자료가 비어 있음 (키·코드 확인 필요)")
     return msg, errors
@@ -174,10 +195,11 @@ def _excel(rows):
     from report import _sheet
     wb = Workbook()
     wb.active.title = "이전·리모델링 예산"
-    rows = sorted(rows, key=lambda f: (not f["새로"], -f["예산"]))
+    order = {"올해 새 예산": 0, "시작 전·초기(집행 10% 미만)": 1, "진행 중": 2}
+    rows = sorted(rows, key=lambda f: (order.get(f["단계"].split(" · ")[0], 9), -f["예산"]))
     for f in rows:
         f["예산(백만원)"] = round(f["예산"] / 1e6, 1)
         f["집행(백만원)"] = round(f["집행"] / 1e6, 1)
         f["신규"] = "NEW" if f["새로"] else ""
-    _sheet(wb.active, rows, ["신규", "기관", "사업", "연도", "예산(백만원)", "집행(백만원)", "분야", "부문"])
+    _sheet(wb.active, rows, ["단계", "신규", "기관", "사업", "연도", "예산(백만원)", "집행(백만원)", "집행률", "분야", "부문"])
     wb.save(OUTPUT / "예산_이전사업.xlsx")
